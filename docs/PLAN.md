@@ -5,7 +5,14 @@ steps finish; keep it short.
 
 ## LEARNING MODEL PLAN (owner 2026-11-19): docs/LEARNING_PLAN.md (step 6 design; v0 + switches; GFS dryness check first)
 
-## IN PROGRESS (2026-11-23): release v1.13.2 (owner said "release 1.13.2"; NOT TAGGED YET)
+## RELEASED v1.13.2 (owner 2026-11-28 "commit and push to main. release 1.13.2"; released WITHOUT the full bucket
+## dry run: the laptop ran out of memory and the second PC's run never reported. Checked instead: CI, golden byte-identical
+## for the Collins commit, storms page + Guide rendered from the live archive.) CHECK its first pass: "Running approved
+## release v1.13.2", all steps ok, the 11/19-21 Collins total near the NWS statement, guide.html in the bucket.
+## Then the owner redeploys cloud/viewer_worker.js (Guide in the menu). Contents: Collins fix + NWS check, backfill_sync,
+## storms page freezing / snow level, ensemble-based confidence (thresholds UNCALIBRATED: check on the ENS / GEFS
+## backfill, incl. whether "ensembles apart" is just GEFS's dry bias), Guide page (kept in step: GUIDE_TERMS + test).
+## IN PROGRESS (2026-11-23): release v1.13.2 (owner said "release 1.13.2"; history)
 - Why: the Collins interval board glitched twice in the 11/19-21 storm, so its verified total (and every Alta snow score
   of that storm) is about 3 x too high in v1.13.1. Fixed in main 4853948 (CI green): board glitches + settling in
   obs/collins.py; storms.collins_check warns when Collins and the NWS statement disagree (pns.check_min_in / check_share).

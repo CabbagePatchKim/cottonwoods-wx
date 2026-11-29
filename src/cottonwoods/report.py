@@ -366,7 +366,7 @@ def storm_models(st, fc: pd.DataFrame, cfg: dict) -> list[dict]:
     """The numbers behind one storm's table: every model's newest run that reaches the storm, totalled over its
     window, in display order. Per point: deterministic {"water_in", "snow_in" (plain Kuchera), "snow_in_regime"
     (regime-adjusted, NaN if no factors)}, ensembles {"members_wet",
-    "members", "mean_water_in"}, or None if the run was pulled before the point existed. snow_level_m is
+    "members", "mean_water_in", "member_water" (each member's storm water, in)}, or None if the run was pulled before the point existed. snow_level_m is
     (first, last) over the wet steps at the storm's point, or None. Only steps within storms.max_lead_hours of the
     run's init count (a run that starts after the storm begins, or whose shown part ends before the storm does, is
     not "full"). Used by the text report and
@@ -387,7 +387,8 @@ def storm_models(st, fc: pd.DataFrame, cfg: dict) -> list[dict]:
                 r["points"][p] = None  # this run was pulled before the point existed
             elif "member" in gp.columns and gp["member"].notna().any():
                 per = gp.groupby("member").apply(lambda m: window_total(m, s, e), include_groups=False) / MM_PER_IN
-                r["points"][p] = {"members_wet": int((per >= thr).sum()), "members": len(per), "mean_water_in": per.mean()}
+                r["points"][p] = {"members_wet": int((per >= thr).sum()), "members": len(per), "mean_water_in": per.mean(),
+                                  "member_water": per.tolist()}
             else:
                 has_adj = "snow_in_adj" in gp.columns and gp["snow_in_adj"].notna().any()
                 r["points"][p] = {"water_in": window_total(gp, s, e) / MM_PER_IN,

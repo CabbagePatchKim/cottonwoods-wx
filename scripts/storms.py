@@ -88,3 +88,4 @@ html = htmlreport.render_html(table, fc, cfg, now, text_private + "\n" + vtext,
                               load_ghcn(start=now - timedelta(days=40)), uu.load_use(), readings=readings,
                               totals=totals)
 (out / "storms_latest.html").write_text(html, encoding="utf-8")
+(out / "guide.html").write_text(htmlreport.guide_html(cfg, now, table, binned), encoding="utf-8")   # viewer Guide (private)

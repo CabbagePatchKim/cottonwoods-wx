@@ -85,10 +85,36 @@ def test_trends_compare_the_newest_full_run_with_the_previous_and_read_the_direc
 
 
 def test_confidence_from_spread_and_ensemble_agreement():
-    c = make_cfg()["html"]["confidence"]
+    c = make_cfg()["html"]["confidence"]               # the fallback without ensembles: deterministic spread
     assert htmlreport.confidence(0.3, 0.9, c) == "high"
     assert htmlreport.confidence(0.7, 0.9, c) == "medium" and htmlreport.confidence(0.3, 0.6, c) == "medium"
     assert htmlreport.confidence(1.2, 0.9, c) == "low" and htmlreport.confidence(0.3, 0.4, c) == "low"
+
+
+def _cell(water):
+    return {"member_water": list(water), "members": len(water), "members_wet": sum(w >= 0.10 for w in water)}
+
+
+def test_ensemble_confidence_reads_spread_wet_share_and_family_agreement():
+    c = make_cfg()["html"]["confidence"]
+    tight = np.linspace(0.45, 0.55, 30)
+    es = htmlreport.ensemble_spread([("GEFS", _cell(tight)), ("ENS", _cell(np.linspace(0.46, 0.56, 50)))])
+    assert abs(es["p50"] - 0.505) < 0.01 and es["families"] < 1.1
+    assert htmlreport.ensemble_confidence(es, c) == ("high", "ensembles agree")
+    # each ensemble tight, but GEFS half of ENS (the 11/30 storm: 0.28" vs 0.55"): not high, whatever the wet share
+    es = htmlreport.ensemble_spread([("GEFS", _cell(tight * 0.5)), ("ENS", _cell(tight))])
+    rating, why = htmlreport.ensemble_confidence(es, c)
+    assert rating in ("medium", "low") and "apart" in why
+    # equal weight per family: 50 ENS members don't outvote 31 GEFS ones
+    es = htmlreport.ensemble_spread([("GEFS", _cell([0.2] * 31)), ("ENS", _cell([0.6] * 50))])
+    assert abs(es["p50"] - 0.4) < 0.2 and abs(es["families"] - 3.0) < 1e-9
+    assert htmlreport.ensemble_confidence(es, c)[0] == "low"
+    # members spread widely: low; mostly dry: low on the wet share
+    es = htmlreport.ensemble_spread([("ENS", _cell(np.linspace(0.0, 1.5, 50)))])
+    assert htmlreport.ensemble_confidence(es, c)[0] == "low" and "spread" in htmlreport.ensemble_confidence(es, c)[1]
+    es = htmlreport.ensemble_spread([("GEFS", _cell([0.0] * 20 + [0.3] * 11))])
+    assert "wet" in htmlreport.ensemble_confidence(es, c)[1]
+    assert htmlreport.ensemble_spread([]) is None
 
 
 def test_the_page_renders_a_storm_with_its_summary_chances_timeline_and_noaa_section():
@@ -110,6 +136,98 @@ def test_the_page_renders_a_storm_with_its_summary_chances_timeline_and_noaa_sec
     assert "Timeline at Alta" in html and "snow via GFS" in html and "Thu 10/29" in html
     assert "spread in WATER only" in html                                    # owner 2026-10-30: say so
     assert "full text &lt;here&gt;" in html                                     # the text report, escaped
+
+
+def _levels(df, fz_ft, sn_ft, ground_ft=8000.0):
+    """Add freezing / snow level columns (feet given, stored in metres) and the model's ground."""
+    return df.assign(freezing_level_m=fz_ft / 3.281, snow_level_m=sn_ft / 3.281, z_ground_m=ground_ft / 3.281)
+
+
+def test_freezing_and_snow_level_by_block_with_their_progression():
+    cfg = make_cfg()
+    st = pd.Series({"storm_id": "x", "point": "alta", "fc_start": S, "fc_end": E})
+    a = _levels(_run("GFS", "2026-11-01 00:00", qpf=1.0), 9000.0, 9800.0)
+    a.loc[a["valid_start"] >= S + pd.Timedelta(hours=12), ["freezing_level_m", "snow_level_m"]] = [6000 / 3.281, 5000 / 3.281]
+    b = _levels(_run("IFS", "2026-11-01 00:00", qpf=1.0), 11000.0, 10000.0)        # snow level above Alta (9,662 ft)
+    b.loc[b["valid_start"] >= S + pd.Timedelta(hours=12), ["freezing_level_m", "snow_level_m"]] = [7000 / 3.281, 6000 / 3.281]
+    lb = htmlreport.level_blocks(st, pd.concat([a, b], ignore_index=True), cfg, "alta")
+    assert len(lb["labels"]) == 2 and [m for m, _, _ in lb["runs"]] == ["GFS", "IFS"]
+    assert abs(lb["freezing"][0][0] * 3.281 - 10000) < 5 and abs(lb["freezing"][1][0] * 3.281 - 6500) < 5
+    text = htmlreport.level_summary(lb, 9662, "Alta")
+    assert "10.0k" in text and "6.5k" in text and "falling 3,500 ft" in text
+    assert "snow level at or above Alta" in text and lb["labels"][0] in text.split("snow level at or above")[1]
+    html = htmlreport.levels_html(st, pd.concat([a, b], ignore_index=True), cfg, "alta", "Alta")
+    assert "Freezing and snow level at Alta" in html and "11.0k" in html and "/guide" in html
+    # a level stored at the model's ground is shown as "<" (the real level is lower, unknown)
+    c = _levels(_run("HRRR", "2026-11-01 00:00", qpf=1.0), 9300.0, 9300.0, ground_ft=9300.0)
+    lb = htmlreport.level_blocks(st, c, cfg, "alta")
+    assert htmlreport._kft(lb["freezing"][0]) == "&lt;9.3k"
+    assert "at or above" not in htmlreport.level_summary(lb, 9662, "Alta")          # below ground: not "rain"
+    # a "<" level is only an upper bound: the median uses the real ones when there are any
+    lb = htmlreport.level_blocks(st, pd.concat([a, c], ignore_index=True), cfg, "alta")
+    assert htmlreport._kft(lb["freezing"][0]) == "9.0k"
+
+
+def test_guide_page_defines_each_confidence_level_with_the_config_thresholds():
+    cfg = make_cfg()
+    g = htmlreport.guide_html(cfg, pd.Timestamp("2026-11-28 12:00"))
+    hi, lo = cfg["html"]["confidence"]["high"], cfg["html"]["confidence"]["low"]
+    assert g.startswith("<!doctype html>") and "<script" not in g
+    for words in ("Confidence", "conf-high", "conf-medium", "conf-low", f"spread at most {hi['iqr']:g}",
+                  f"{hi['wet']:.0%}", f"spread above {lo['iqr']:g}", f"{lo['families']:g}x apart", "Models only", "Freezing level", "Snow level", "snow starts",
+                  "Bin score", "CHECK", "Passes and Log", "Storms text", "Models", "Verified", "0500 MST to 0500 MST"):
+        assert words in g, words
+    assert "Guide" in htmlreport.summary_note(cfg) and len(htmlreport.summary_note(cfg)) < 300
+
+
+def test_guide_explains_every_term_and_every_column_the_pages_show():
+    """KEEP THE GUIDE IN STEP (owner 2026-11-28): a page that gains a column or term the Guide lacks fails here."""
+    import re
+    from cottonwoods import report
+    cfg = make_cfg()
+    guide = htmlreport.guide_html(cfg, pd.Timestamp("2026-11-28 12:00")).lower()
+    for term in htmlreport.GUIDE_TERMS:
+        assert term in guide, f"the Guide doesn't explain {term!r}"
+    # every column heading on the storms page: in the Guide, or a plain word that needs no entry
+    plain = {"", "model", "run", "snow", "water", "set", "members / runs", "storm", "status", "day", "new snow", "depth",
+             "days posted", "their ratio", "our run", "our water", "our snow", "min", "max", "10%", "25%", "50%", "75%",
+             "90%", "bin of 50%", "change", "snow ends", "collins snow", "collins water", "nws snow", "nws water",
+             "scored as", "models", "ens. water middle half", "ensemble", "run 1", "run 2", "run 3", "run 4", "ahead",
+             "its bin", "score", "why"}
+    st = pd.Series({"storm_id": "x", "point": "alta", "status": "forecast", "fc_start": S, "fc_end": E,
+                    "defining_model": "GFS", "defining_init": pd.Timestamp("2026-11-01 00:00"), "fc_flow": "",
+                    "outside_note": "", "fc_modes": "", "fc_subperiods": "", "fc_periods": "", "note": ""})
+    fc = pd.concat([_levels(_run(m, "2026-11-01 00:00", qpf=1.0), 9000.0, 8000.0) for m in ("GFS", "IFS")]
+                   + [_run("GEFS", "2026-11-01 00:00", qpf=q, member=k, step=6) for k, q in enumerate([0.5, 2.0])],
+                   ignore_index=True)
+    page = htmlreport.render_html(pd.DataFrame([st]), fc, cfg, pd.Timestamp("2026-11-01 12:00"))
+    heads = {re.sub(r"<[^>]+>|&[a-z]+;|[\d.]+\"", "", h).strip().lower() for h in re.findall(r"<th>(.*?)</th>", page)}
+    heads = {h for h in heads if not re.match(r"^(mon|tue|wed|thu|fri|sat|sun) (day|ngt)$", h) and not h.startswith("water")}
+    missing = sorted(h for h in heads if h not in plain and h not in guide)
+    assert not missing, f"storms page columns the Guide doesn't explain: {missing}"
+    # every section of the Verified and Models reports, and every viewer page, has its Guide entry
+    for title in ("verified", "bin score", "regime", "12 h blocks", "freezing level", "models", "passes and log",
+                  "storms text"):
+        assert title in guide, title
+    assert len(report.__name__) and "worked example" in guide
+
+
+def test_guide_worked_example_follows_the_newest_verified_storm():
+    cfg = make_cfg()
+    storms = pd.DataFrame([{"storm_id": "2026111718", "point": "alta", "status": "verified", "fc_start": S, "fc_end": E,
+                            "defining_model": "IFS", "defining_init": pd.Timestamp("2026-11-01 00:00"),
+                            "final_start": S, "final_end": E, "obs_water_in": 1.2}])
+    base = {"storm_id": "2026111718", "point": "alta", "member": np.nan, "obs_water_in": 1.2, "fc_water_in": 1.0,
+            "obs_snow_in": 5.0, "obs_snow_source": "nws statement", "obs_bin": "3-6", "event": "hit"}
+    binned = pd.DataFrame([{**base, "model": "IFS", "init": pd.Timestamp("2026-11-01 18:00"), "lead_to_start_hr": 6.0,
+                            "fc_snow_in": 5.5, "fc_bin": "4-8", "bins_off": 0, "hit": True, "bin_points": 2, "points": 2},
+                           {**base, "model": "GFS", "init": pd.Timestamp("2026-11-01 18:00"), "lead_to_start_hr": 6.0,
+                            "fc_snow_in": 15.0, "fc_bin": "12-18", "bins_off": 4, "hit": False, "bin_points": -3,
+                            "points": -3}])
+    g = htmlreport.guide_html(cfg, pd.Timestamp("2026-11-28 12:00"), storms, binned)
+    assert "Worked example" in g and "2026111718" in g and "3-6" in g
+    assert "right bin, +2" in g and "4 bins high" in g and "= -3" in g
+    assert "No verified storm" in htmlreport.guide_html(cfg, pd.Timestamp("2026-11-28 12:00"))
 
 
 def test_rrfs_ensemble_members_use_their_own_snow():
@@ -159,8 +277,9 @@ def test_an_ensemble_run_shorter_than_the_storm_is_flagged_and_left_out_of_the_w
     assert not ens["RRFSENS"]["runs"][0]["full"] and ens["GEFS"]["runs"][0]["full"]
     row = htmlreport.resort_rows(storm_models(st, fc, cfg), {}, cfg)[0]
     assert row[6] == "50%"                                   # GEFS 1 of 2 wet; the short RRFS run is left out
+    assert "low" in row[8] and "spread" in row[8]            # rated from the ensemble: one member 0", one wet
     assert "(partial)" in htmlreport.timeline_html([], list(ens.values()), cfg, "Alta")
-    assert "confidence: high = spread" in htmlreport.summary_note(cfg)
+    assert "Guide" in htmlreport.summary_note(cfg)                  # definitions moved to the Guide page
 
 
 def test_utah_snow_ensemble_percentiles_over_the_storm_are_shown_as_approximate():

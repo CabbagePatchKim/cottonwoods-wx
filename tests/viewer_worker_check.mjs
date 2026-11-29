@@ -12,6 +12,7 @@ const files = {
   "data/reports/storms_latest.txt": "data/reports/storms_latest.txt",
   "data/reports/verified_latest.txt": "data/reports/verified_latest.txt",
   "data/reports/models_latest.txt": "data/reports/models_latest.txt",
+  "data/reports/guide.html": "data/reports/guide.html",
   "data/logs/cloud/models_2026-10.log": "data/logs/cloud/models_2026-10.log",
   "data/logs/cloud/models_2026-11.log": "data/logs/cloud/models_2026-11.log",
 };
@@ -50,7 +51,7 @@ const cases = [
 ];
 for (const [name, t, e] of cases) { const r = await W.default.fetch(req("/verified", t), e); check(r.status === 403 && !(await r.text()).includes("Verified"), `403 for ${name}`); }
 // pages
-for (const p of ["/", "/storms", "/storms.txt", "/verified", "/models", "/log", "/log?i=3&wrap=1", "/nope"]) {
+for (const p of ["/", "/storms", "/guide", "/storms.txt", "/verified", "/models", "/log", "/log?i=3&wrap=1", "/nope"]) {
   const t0 = performance.now(); const r = await W.default.fetch(req(p, good), env); const body = await r.text(); const ms = (performance.now() - t0).toFixed(0);
   check(r.status === (p === "/nope" ? 404 : 200) && r.headers.get("Cache-Control").includes("no-store"), `${p} -> ${r.status}, ${body.length} bytes, ${ms} ms`);
   fs.writeFileSync(path.join(out, (p.replace(/[\/?=&.]/g, "_") || "_") + ".html"), body);

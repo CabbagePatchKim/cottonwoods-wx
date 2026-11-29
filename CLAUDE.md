@@ -93,6 +93,10 @@ Derivation (pure functions, all tested offline)
   sites, e.g. Collins). Matches each month's net gauge change within ~0.1" on the stored months.
 
 Storms, verification, reports
+- GUIDE PAGE (owner 2026-11-28): htmlreport.guide_html -> data/reports/guide.html, the viewer's /guide: every page's
+  terms and criteria (thresholds read from config) + a worked example from the newest verified storm. ANY change to
+  what a page shows (storms HTML, storms text, models, verified, viewer) updates the Guide IN THE SAME COMMIT;
+  htmlreport.GUIDE_TERMS + test_guide_explains_every_term... fail when a page gains an unexplained column or term.
 - `storms.py`: storm life cycle - forecast -> verified, or dropped (future storm no newest run shows) / merged; splits
   noted ('split from'); per-model separate periods (fc_periods) and sub-periods (6 h gaps, fc_subperiods).
   Detect events (12 h dry gap), storm windows (LONGEST deterministic event), storm table, verify

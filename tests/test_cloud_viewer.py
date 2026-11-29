@@ -20,8 +20,12 @@ def test_viewer_reads_the_log_lines_the_pass_writes():
 def test_viewer_reads_files_the_bucket_actually_gets():
     cfg = yaml.safe_load((ROOT / "config/stations.yaml").read_text(encoding="utf-8"))
     assert "reports" in cfg["cloud"]["dirs"] and "logs/cloud" in cfg["cloud"]["dirs"]
-    for name in ("storms_latest.html", "storms_latest.txt", "verified_latest.txt", "models_latest.txt"):
+    for name in ("storms_latest.html", "storms_latest.txt", "verified_latest.txt", "models_latest.txt", "guide.html"):
         assert f'"data/reports/{name}"' in WORKER
+    storms_py = (ROOT / "scripts/storms.py").read_text(encoding="utf-8")
+    assert '(out / "guide.html").write_text(' in storms_py                   # the pass writes the Guide page
+    nav = WORKER[WORKER.index("function nav("):WORKER.index("function page(")]
+    assert '["/guide", "Guide"]' in nav                                       # and the menu links to it
 
 
 def test_viewer_is_private_and_fails_closed():

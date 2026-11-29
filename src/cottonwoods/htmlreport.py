@@ -8,7 +8,10 @@ Per storm still ahead or under way, summary first:
               the whole storm, change since each model's previous run, ensemble wet share, confidence (html.confidence)
   changes     one sentence: what moved since the last cycle at storms.block_point
   chances     probs.py, UNCALIBRATED: ensemble water thresholds and snow bins, the time-lagged high-res set
+  levels      freezing and snow level at storms.block_point by 12 h block, per model and their median, and how they move
   timeline    trends.py at storms.block_point: onset / peak / end per model, change vs its previous run, its last runs
+Every term and threshold is explained on the Guide page (guide_html -> data/reports/guide.html, viewer /guide), so
+the storm page itself carries only one-line notes (owner 2026-11-28).
 Then NOAA ALTA (coop) daily observations and storm totals, to compare with Alta Collins by eye, and the full text report
 (every model at every point, 12 h blocks, verification) in a collapsed section.
 """
@@ -19,9 +22,13 @@ from html import escape
 import numpy as np
 import pandas as pd
 
-from . import bins, probs, timefmt, trends
-from .models.registry import REGISTRY
-from .report import regime_adjusted, storm_models, storm_notes
+from . import bins, blocks, probs, timefmt, trends
+from .models.registry import REGISTRY, kind_of
+from .profile import below_ground
+from .report import bin_picks, model_rank, regime_adjusted, storm_models, storm_notes, storm_runs
+from .units import FT_PER_M
+
+GUIDE = "/guide"   # the viewer's Guide page (data/reports/guide.html, written next to this page)
 
 CSS = """
 :root{--bg:#fbfbfa;--fg:#1d1d1b;--muted:#6b6a66;--line:#e2e0da;--card:#ffffff;--up:#1f7a3a;--down:#b3261e;--accent:#2b5c8a}
@@ -94,13 +101,58 @@ def _snow(c: dict) -> float:
 
 
 def confidence(spread: float, wet: float, ccfg: dict) -> str:
-    """'high', 'medium' or 'low' from the deterministic spread ((max - min) / median) and the ensemble wet share."""
+    """FALLBACK without an ensemble covering the storm: 'high' / 'medium' / 'low' from the deterministic spread
+    ((max - min) / median) and, if known, the ensemble wet share."""
     hi, lo = ccfg["high"], ccfg["low"]
     if pd.isna(spread) or (pd.notna(wet) and wet < lo["wet"]) or spread > lo["spread"]:
         return "low"
     if spread <= hi["spread"] and (pd.isna(wet) or wet >= hi["wet"]):
         return "high"
     return "medium"
+
+
+def _weighted_quantiles(vals: list[float], weights: list[float], qs: tuple) -> list[float]:
+    """Quantiles of values with weights (each family's members share one weight in total)."""
+    order = np.argsort(vals)
+    v, w = np.asarray(vals, float)[order], np.asarray(weights, float)[order]
+    cum = (np.cumsum(w) - w / 2) / w.sum()
+    return [float(np.interp(q, cum, v)) for q in qs]
+
+
+def ensemble_spread(ens: list[tuple[str, dict]]) -> dict | None:
+    """The ensembles covering the storm at one point, as [(model, cell with member_water)], each model one family of
+    equal weight -> {"wet" (members >= event threshold, family average), "p25", "p50", "p75" (pooled water, in),
+    "iqr" ((p75 - p25) / p50), "families" (largest / smallest family median), "medians" {model: median}}; None
+    without members."""
+    fams = [(m, c["member_water"], c["members_wet"] / c["members"]) for m, c in ens if c and c.get("member_water")]
+    if not fams:
+        return None
+    vals = [x for _, w, _ in fams for x in w]
+    weights = [1.0 / len(w) for _, w, _ in fams for _ in w]
+    p25, p50, p75 = _weighted_quantiles(vals, weights, (0.25, 0.5, 0.75))
+    meds = {m: float(np.median(w)) for m, w, _ in fams}
+    floor = 0.01                                       # a dry family: compare against 0.01", not divide by zero
+    return {"wet": float(np.mean([f for _, _, f in fams])), "p25": p25, "p50": p50, "p75": p75,
+            "iqr": (p75 - p25) / max(p50, floor),
+            "families": (max(meds.values()) / max(min(meds.values()), floor)) if len(meds) > 1 else 1.0,
+            "medians": meds}
+
+
+def ensemble_confidence(es: dict, ccfg: dict) -> tuple[str, str]:
+    """(rating, reason) from ensemble_spread (config html.confidence): low if ANY test is past its low limit, high if
+    ALL are within their high limits, else medium. The reason names the deciding test(s)."""
+    hi, lo = ccfg["high"], ccfg["low"]
+    tests = [("wet", es["wet"] < lo["wet"], es["wet"] >= hi["wet"], f"{es['wet']:.0%} wet"),
+             ("iqr", es["iqr"] > lo["iqr"], es["iqr"] <= hi["iqr"], f"spread {es['iqr']:.1f}"),
+             ("families", es["families"] > lo["families"], es["families"] <= hi["families"],
+              f"ensembles {es['families']:.1f}x apart")]
+    bad = [t[3] for t in tests if t[1]]
+    if bad:
+        return "low", ", ".join(bad)
+    weak = [t[3] for t in tests if not t[2]]
+    if weak:
+        return "medium", ", ".join(weak)
+    return "high", "ensembles agree"
 
 
 def resort_rows(models: list[dict], tr: dict[str, list[dict]], cfg: dict) -> list[list[str]]:
@@ -110,32 +162,36 @@ def resort_rows(models: list[dict], tr: dict[str, list[dict]], cfg: dict) -> lis
         snow = [_snow(r["points"][p]) for r in models
                 if r.get("kind") == "deterministic" and not r["ensemble"] and r["full"] and r["points"].get(p)]
         snow = [x for x in snow if pd.notna(x)]
-        ens = [r["points"][p] for r in models if r["ensemble"] and r["full"] and r["points"].get(p)]   # whole storm only
-        wet = float(np.mean([c["members_wet"] / c["members"] for c in ens])) if ens else np.nan
+        ens = [(r["model"], r["points"][p]) for r in models if r["ensemble"] and r["full"] and r["points"].get(p)]
+        wet = float(np.mean([c["members_wet"] / c["members"] for _, c in ens])) if ens else np.nan   # whole storm only
+        es = ensemble_spread(ens)
         changes = [m["change"]["snow_in"] for m in tr.get(p, []) if m["change"]]
         if snow:
             med = float(np.median(snow))
             spread = (max(snow) - min(snow)) / max(med, 1.0)
-            conf = confidence(spread, wet, cfg["html"]["confidence"])
+            if es:
+                conf, why = ensemble_confidence(es, cfg["html"]["confidence"])
+            else:
+                conf, why = confidence(spread, wet, cfg["html"]["confidence"]), "models only"
             cells = [_bin(med, cfg["verify"]), f"{med:.1f}\"", f"{min(snow):.0f}-{max(snow):.0f}\"", str(len(snow)),
-                     _delta(float(np.median(changes)) if changes else None, steady), _pct(wet),
-                     f'<span class="conf-{conf}">{conf}</span>']
+                     _delta(float(np.median(changes)) if changes else None, steady), _pct(wet), _middle(es),
+                     f'<span class="conf-{conf}">{conf}</span> <span class="note">{escape(why)}</span>']
         else:
-            cells = ['<span class="muted">-</span>', "-", "-", "0", "-", _pct(wet), "-"]
+            cells = ['<span class="muted">-</span>', "-", "-", "0", "-", _pct(wet), _middle(es), "-"]
         rows.append([escape(_name(p, cfg))] + cells)
     return rows
 
 
+def _middle(es: dict | None) -> str:
+    """The ensembles' middle half of storm water, e.g. 0.30-0.62"."""
+    return '<span class="muted">-</span>' if not es else f"{es['p25']:.2f}-{es['p75']:.2f}\""
+
+
 def summary_note(cfg: dict) -> str:
-    """What every summary column means, with the thresholds from config (so the page never says more than it knows)."""
-    hi, lo = cfg["html"]["confidence"]["high"], cfg["html"]["confidence"]["low"]
-    return (f"bin = your snow bin holding the median (the lowest bin that contains it) of the deterministic models whose "
-            f"newest run covers the whole storm; models = how many; snow regime-adjusted where factors exist, like the "
-            f"text report. since last run = median change of each model's snow vs its previous run. ensembles wet = "
-            f"share of ensemble members with at least {cfg['verify']['event_swe_in']:.2f}\" water over the storm "
-            f"(ensembles covering the whole storm). confidence: high = spread (max - min) / median at most "
-            f"{hi['spread']:g} and at least {hi['wet']:.0%} of members wet; low = spread over {lo['spread']:g} or under "
-            f"{lo['wet']:.0%} wet; medium otherwise.")
+    """One line under the summary; the full definitions are on the Guide page (guide_html)."""
+    return (f"Median and range: deterministic models covering the whole storm. Ensembles wet: members with "
+            f"&ge; {cfg['verify']['event_swe_in']:.2f}\" water; middle half: their storm water, 25th-75th percentile. "
+            f"Confidence comes from the ensembles: <a href='{GUIDE}'>Guide</a>.")
 
 
 def changes_sentence(tr: list[dict], ens: list[dict], label: str, steady: float) -> str:
@@ -261,6 +317,108 @@ def timeline_html(tr: list[dict], ens: list[dict], cfg: dict, label: str) -> str
     return "".join(out)
 
 
+def _level(steps: pd.DataFrame, col: str) -> tuple[float, bool] | None:
+    """Median of a level column (m) over some steps, and whether most of them are just the model's ground (the real
+    level is lower, unknown: profile.below_ground). None without values."""
+    if col not in steps.columns or steps[col].notna().sum() == 0:
+        return None
+    s = steps[steps[col].notna()]
+    low = below_ground(s[col], s["z_ground_m"]) if "z_ground_m" in s.columns else pd.Series(False, index=s.index)
+    return float(s[col].median()), bool(low.mean() > 0.5)
+
+
+def _kft(lv: tuple[float, bool] | None, part: bool = False) -> str:
+    """A level as "7.4k" ("<9.3k" = at or below the model's ground there; "*" = the run covers only part of it)."""
+    if lv is None:
+        return '<span class="muted">-</span>'
+    return f"{'&lt;' if lv[1] else ''}{lv[0] * FT_PER_M / 1000:.1f}k" + ("*" if part else "")
+
+
+def _median_level(vals: list) -> tuple[float, bool] | None:
+    """Median of the models' levels. A "<" level (at the model's ground) is only an upper bound, so it counts only when
+    no model has a real level: then the median of the bounds, still "<"."""
+    vals = [v for v in vals if v is not None]
+    real = [v[0] for v in vals if not v[1]]
+    if real:
+        return float(np.median(real)), False
+    return (float(np.median([v[0] for v in vals])), True) if vals else None
+
+
+def level_blocks(st, fc: pd.DataFrame, cfg: dict, point: str) -> dict:
+    """Freezing and snow level at `point` by 12 h block (blocks.storm_blocks), from each deterministic model's newest
+    run (guidance and ensembles left out). {"labels", "runs": [(model, init, [(freezing, snow, part)])],
+    "freezing", "snow"}: the medians use only runs covering the whole block."""
+    bc = cfg["storms"]
+    blks = blocks.storm_blocks(st.fc_start, st.fc_end, bc["block_hours"], bc["block_end_utc_hour"])
+    labels = [blocks.label(b[2]) for b in blks]
+    runs, fz, sn = [], [[] for _ in blks], [[] for _ in blks]
+    for model, g in sorted(storm_runs(fc, cfg, st.fc_start), key=lambda mg: model_rank(mg[0])):
+        if kind_of(model) == "guidance" or ("member" in g.columns and g["member"].notna().any()):
+            continue
+        gp = g[g["point"] == point]
+        if gp.empty or "freezing_level_m" not in gp.columns:
+            continue
+        cells = []
+        for i, (bs, be, _) in enumerate(blks):
+            s = gp[(gp["valid_end"] > bs) & (gp["valid_start"] < be)]
+            if s.empty:
+                cells.append((None, None, False))
+                continue
+            part = bool(s["valid_start"].min() > bs or s["valid_end"].max() < be)
+            f, n = _level(s, "freezing_level_m"), _level(s, "snow_level_m")
+            cells.append((f, n, part))
+            if not part:
+                fz[i].append(f)
+                sn[i].append(n)
+        runs.append((model, gp["init"].iloc[0], cells))
+    return {"labels": labels, "runs": runs, "freezing": [_median_level(v) for v in fz],
+            "snow": [_median_level(v) for v in sn]}
+
+
+def level_summary(lb: dict, elev_ft: float, label: str, steady_ft: float = 500) -> str:
+    """One sentence on how the median freezing / snow level move through the storm, and the blocks whose snow level
+    reaches the point's elevation (rain or mix possible there)."""
+    def path(meds):
+        have = [(lab, m) for lab, m in zip(lb["labels"], meds) if m is not None]
+        if not have:
+            return "", None
+        txt = " &rarr; ".join(f"{_kft(m)} {escape(lab)}" for lab, m in have)
+        d = round((have[-1][1][0] - have[0][1][0]) * FT_PER_M, -2)
+        trend = None if len(have) < 2 else (f"rising {d:,.0f} ft" if d >= steady_ft else
+                                            f"falling {-d:,.0f} ft" if d <= -steady_ft else "about steady")
+        return txt, trend
+    out = []
+    for name, key in (("Freezing level", "freezing"), ("Snow level", "snow")):
+        txt, trend = path(lb[key])
+        if txt:
+            out.append(f"{name} (median of models): {txt}" + (f", {trend}" if trend else ""))
+    if not out:
+        return ""
+    wet = [lab for lab, m in zip(lb["labels"], lb["snow"]) if m is not None and not m[1] and m[0] * FT_PER_M >= elev_ft]
+    if wet:
+        out.append(f"<span class='down'>snow level at or above {escape(label)} ({elev_ft:,.0f} ft) in "
+                   f"{escape(', '.join(wet))}: rain or mix possible there</span>")
+    return ". ".join(out) + "."
+
+
+def levels_html(st, fc: pd.DataFrame, cfg: dict, point: str, label: str) -> str:
+    """The storm's freezing / snow level section at `point` (owner 2026-11-28: freezing level + its progression)."""
+    lb = level_blocks(st, fc, cfg, point)
+    if not lb["runs"] or not lb["labels"]:
+        return ""
+    elev = cfg["points"][point]["elev_ft"]
+    snow_cell = lambda m: (f"<span class='down'>{_kft(m)}</span>" if m is not None and not m[1]  # noqa: E731
+                           and m[0] * FT_PER_M >= elev else _kft(m))
+    rows = [[escape(m), timefmt.cycle(i)] + [_kft(f, part) for f, _, part in cells] for m, i, cells in lb["runs"]]
+    rows.append(["<b>median</b>", "freezing"] + [_kft(m) for m in lb["freezing"]])
+    rows.append(["<b>median</b>", "snow level"] + [snow_cell(m) for m in lb["snow"]])
+    return (f"<h3>Freezing and snow level at {escape(label)} <span class='muted'>({elev:,.0f} ft)</span></h3>"
+            f"<div class='changes'>{level_summary(lb, elev, label)}</div>"
+            + _table(["model", "run", *[escape(x) for x in lb["labels"]]], rows)
+            + f"<p class='note'>Model rows: freezing level, thousands of feet, median over each 12 h block. "
+              f"&lt; = at or below that model's ground; * = run covers part of the block. <a href='{GUIDE}'>Guide</a>.</p>")
+
+
 def storm_html(st, fc: pd.DataFrame, cfg: dict, use=None) -> str:
     """One storm's section (use: the newest Utah Snow Ensemble run, uu.load_use, or None)."""
     models = storm_models(st, fc, cfg)
@@ -275,11 +433,13 @@ def storm_html(st, fc: pd.DataFrame, cfg: dict, use=None) -> str:
             f"{escape(str(st.defining_model))} {escape(timefmt.run(st.defining_init))}</p>{notes}")
     if not models:
         return head + "<p>No model reaches this storm yet.</p>"
-    summary = _table(["", "bin", "median", "range", "models", "since last run", "ensembles wet", "confidence"],
+    summary = _table(["", "bin", "median", "range", "models", "since last run", "ensembles wet",
+                      "ens. water middle half", "confidence"],
                      resort_rows(models, tr, cfg))
     return (head + summary
             + "<p class='note'>" + summary_note(cfg) + "</p>"
             + f"<div class='changes'>{changes_sentence(tr[bp], ens, label, cfg['trends']['steady_in'])}</div>"
+            + levels_html(st, fc, cfg, bp, label)
             + guidance_html(st, fc, models, cfg, bp, label) + chances_html(st, fc, cfg, bp, label)
             + use_html(st, use, cfg, label) + timeline_html(tr[bp], ens, cfg, label))
 
@@ -359,6 +519,178 @@ def noaa_html(ghcn: pd.DataFrame | None, storms: pd.DataFrame, cfg: dict, now) -
                 "precip from just before or after it.</p>",
                 _table(["storm", "water", "new snow", "days posted"], srows)]
     return "".join(out)
+
+
+def _guide_table(rows: list[tuple[str, str]]) -> str:
+    return "<dl>" + "".join(f"<dt>{t}</dt><dd>{d}</dd>" for t, d in rows) + "</dl>"
+
+
+def _score_words(r, vcfg: dict) -> str:
+    """Why a run got its bin score, in words: "5" is inside 4-8: right bin, +2"."""
+    sc = vcfg["bin_score"]
+    if r.hit:
+        return f"{r.obs_snow_in:.0f}\" is inside {r.fc_bin}: right bin, {r.points:+d}"
+    side = "high" if r.bins_off > 0 else "low"
+    n = abs(int(r.bins_off))
+    why = (f"{n} bin {side}: free, {r.bin_points:+d}" if n <= sc["free_bins"] else
+           f"{n} bins {side}: {n - sc['free_bins']} past the free one x &minus;{sc['per_bin']} = {r.bin_points:+d}")
+    if r.event in ("false alarm", "miss"):
+        why += f"; a {r.event}, so at most {sc['event_cap']:+d}"
+    return why
+
+
+def guide_example(storms: pd.DataFrame | None, binned: pd.DataFrame | None, cfg: dict) -> str:
+    """A worked example (owner 2026-11-28): the newest verified storm with an observed snow total, followed from the
+    forecast to the scores, with this storm's own numbers. Built each pass, so it is always a real, recent storm.
+    PRIVATE like the rest of the page: the observed total may be Collins's."""
+    if storms is None or binned is None or storms.empty or binned.empty:
+        return "<p class='muted'>No verified storm with an observed snow total yet.</p>"
+    done = storms[storms["status"] == "verified"].copy()
+    done = done[done["storm_id"].astype(str).isin(binned["storm_id"].astype(str).unique())]
+    if done.empty:
+        return "<p class='muted'>No verified storm with an observed snow total yet.</p>"
+    st = done.sort_values("final_end").iloc[-1]
+    b = binned[binned["point"] == st.point]
+    last = bin_picks(b, st.storm_id, cfg).get("last")
+    if last is None or last.empty:
+        return "<p class='muted'>No scored runs for the newest verified storm yet.</p>"
+    last = last[last["fc_snow_in"].notna()].sort_values("model", key=lambda c: c.map(model_rank))
+    r0, v, label = last.iloc[0], cfg["verify"], _name(st.point, cfg)
+    steps = [
+        ("1. Forecast", f"On the <b>Storms</b> page while it was ahead: each model's snow, the bin of their median "
+                        f"and the confidence. Its last forecast window was "
+                        f"{escape(timefmt.clock(st.fc_start, weekday=True))} &ndash; "
+                        f"{escape(timefmt.clock(st.fc_end, weekday=True))}, the longest wet stretch, set by "
+                        f"{escape(str(st.defining_model))} {escape(timefmt.run(st.defining_init))}."),
+        ("2. Observed", f"Snow fell {escape(timefmt.clock(st.final_start, weekday=True))} &ndash; "
+                        f"{escape(timefmt.clock(st.final_end, weekday=True))}. After {cfg['storms']['gap_hours']} h dry it "
+                        f"was <b>verified</b>: the gauge measured {st.obs_water_in:.2f}\" water, and {escape(label)}'s "
+                        f"snow was {r0.obs_snow_in:.0f}\" ({escape(str(r0.obs_snow_source))}), so the observed bin is "
+                        f"<b>{escape(str(r0.obs_bin))}</b>."),
+        ("3. Scored", "Each model's last run before the storm, on the <b>Verified</b> page as \"bin last\":"),
+    ]
+    rows = [[escape(r.model), escape(timefmt.cycle(r.init)), f"{r.lead_to_start_hr:.0f} h", f"{r.fc_snow_in:.0f}\"",
+             escape(str(r.fc_bin)), f"{r.points:+d}", _score_words(r, v)] for r in last.itertuples()]
+    return ("".join(f"<p><b>{t}</b> {d}</p>" for t, d in steps)
+            + _table(["model", "run", "ahead", "snow", "its bin", "score", "why"], rows)
+            + f"<p class='note'>Storm {escape(str(st.storm_id))}. The Verified page also scores runs 24 h and 72 h "
+              f"ahead and every run up to {v['score_runs_hours']} h before, and the season tables add up all storms.</p>")
+
+
+# Every term a page shows that the Guide must explain (tests/test_htmlreport.py fails when a page gains one it lacks).
+GUIDE_TERMS = ("bin", "median", "range", "since last run", "ensembles wet", "middle half", "confidence", "freezing level",
+               "snow level", "chances", "most likely bins", "guidance", "utah snow ensemble", "timeline", "snow starts",
+               "peak", "start moved", "last runs", "observed at alta", "noaa alta", "12 h blocks", "rest", "wet/n",
+               "obs so far", "bin score", "check", "false alarm", "season tables", "balloons")
+
+
+def guide_html(cfg: dict, now, storms: pd.DataFrame | None = None, binned: pd.DataFrame | None = None) -> str:
+    """The Guide page (owner 2026-11-28): one section per viewer page (Passes / Log, Storms, Storms text, Models,
+    Verified), each term and its criteria in a line or two, with thresholds read from config so it never drifts from
+    what the code does, then a worked example from the newest verified storm (guide_example; storms = the storm table,
+    binned = storms.bin_scores). Rebuilt each pass: data/reports/guide.html (viewer /guide).
+    KEEP IT IN STEP (owner 2026-11-28): a change to what any page shows updates this in the same commit; GUIDE_TERMS
+    and the tests check it."""
+    v, sc, tc, cc, rc = cfg["verify"], cfg["storms"], cfg["trends"], cfg["html"]["confidence"], cfg["report"]
+    hi, lo, ev, bs = cc["high"], cc["low"], v["event_swe_in"], v["bin_score"]
+    pt, pns = cfg["precip_type"], cfg.get("pns", {})
+    day_end = (v["window_end_utc_hour"] + cfg["local_settings"]["standard_offset_hours"]) % 24   # 12 UTC -> 05 MST
+    sections = [
+        ("Passes and Log", "the viewer's home page", [
+            ("Last pass", "The newest cloud pass (one every 3 h): when, which code version, each step ok or failed."),
+            ("Problem lines", "Lines in that pass's log that look like errors; open them to read. The Log page shows a "
+                              "whole pass, problem lines highlighted."),
+            ("No pass for N h", "Nothing ran for over 4 h: the trigger or GitHub Actions needs a look."),
+            ("Reports", "When each page below was last saved by a pass.")]),
+        ("Storms", "storms ahead or under way at Alta and the other points", [
+            ("Window", f"The longest wet stretch in any deterministic model's newest run (wet = at least "
+                       f"{sc['wet_in']:g}\" in a model step; {sc['gap_hours']} h dry ends a storm). One model sets it, so it "
+                       f"is deliberately wide and often starts before the snow: for timing use <b>snow starts</b>."),
+            ("Parts / flow", f"Parts = pieces split by {sc['subperiod_gap_hours']} h or more dry. Flow = 700 mb wind and "
+                             f"temperature band over the storm, weighted by precip."),
+            ("Bin", "Your snow bin holding the median: the lowest bin that contains it."),
+            ("Median / range / models", "Of the deterministic models whose newest run covers the whole storm; snow "
+                                        "regime-adjusted where factors exist."),
+            ("Since last run", f"Median change of each model's snow vs its previous run; under {tc['steady_in']:g}\" = "
+                               f"&asymp; steady."),
+            ("Ensembles wet", f"Share of members with at least {ev:.2f}\" water over the storm, each ensemble weighted "
+                              f"equally (runs covering all of it). Whether it snows at all."),
+            ("Ens. water middle half", "The members' storm water from the 25th to the 75th percentile, GEFS and ENS "
+                                       "pooled with equal weight: the likely range of water."),
+            ("Confidence", f"From the ensembles, three tests. <b>wet</b> (above). <b>spread</b> = middle half "
+                           f"&divide; median water. <b>ensembles apart</b> = GEFS median vs ENS median, larger &divide; "
+                           f"smaller. <span class='conf-high'>high</span>: at least {hi['wet']:.0%} wet, spread at most "
+                           f"{hi['iqr']:g} and ensembles within {hi['families']:g}x. <span class='conf-low'>low</span>: "
+                           f"under {lo['wet']:.0%} wet, spread above {lo['iqr']:g} or ensembles more than "
+                           f"{lo['families']:g}x apart. <span class='conf-medium'>medium</span>: between. The small "
+                           f"text next to it names the deciding test."),
+            ("Models only", f"No ensemble covers the whole storm: rated on the deterministic spread instead, "
+                            f"(highest &minus; lowest) &divide; median snow: high at most {hi['spread']:g}, low above "
+                            f"{lo['spread']:g}."),
+            ("Why ensembles", "Many members of one ensemble sample the forecast's uncertainty; 2-3 deterministic runs "
+                              "can't, and one outlier decides their range. Water rather than snow: GEFS / ENS snow "
+                              "only borrows one deterministic run's snow ratio, so the snow-level risk shows in the "
+                              "freezing / snow level section instead. Thresholds uncalibrated: they get checked on "
+                              "the backfilled storms."),
+            ("Freezing level", "0 &deg;C height at the resort, each model's median over a 12 h block; median rows use "
+                               "the models covering the whole block, and the sentence follows them through the storm."),
+            ("Snow level", f"Height of the {pt['snow_level_tw_c']:g} &deg;C wet-bulb (NWS standard), nudged toward the "
+                           f"freezing level in dry air: about where snow reaches. <span class='down'>Red</span> = at or "
+                           f"above the resort: rain or mix possible. &lt;9.3k = at or below that model's ground (real "
+                           f"level lower, unknown)."),
+            ("Chances", "Share of ensemble members past each water amount; uncalibrated. GEFS / ENS snow borrows their "
+                        "deterministic run's snow ratio, so it shows the spread in water only."),
+            ("Guidance / Utah Snow Ensemble", "University of Utah output (experimental), shown apart: never in the "
+                                              "medians or the window."),
+            ("Chances: most likely bins", "The snow bins the most members land in, with their share."),
+            ("Timeline", f"Snow starts / ends when the {tc['rate_hours']} h average reaches {tc['onset_rate_in_hr']:g}\"/h; "
+                         f"peak = highest {tc['rate_hours']} h average; change and start moved = vs the model's previous "
+                         f"run; last runs = snow of the last {tc['runs']} runs, oldest first."),
+            ("Observed at Alta", "Collins so far, the NWS statement, and the total a verified storm is scored on. "
+                                 "Private: never in the feed."),
+            ("NOAA ALTA", "The coop observer's daily 6 pm readings; posted 1-3 weeks late.")]),
+        ("Storms text", "every model at every point", [
+            ("Model rows", "Each model's newest run: water and snow per point over the window, snow level (first "
+                           "&rarr; last wet step), flow and precip modes."),
+            ("12 h blocks", "The storm cut at about 6 am / 6 pm: snow per block by model and the median; "
+                            "\".\" = under 0.05\"; * = run covers part of the block; ensembles as members wet."),
+            ("Rest / observed", "Once a storm is under way: each model's snow from now to the end, and what has fallen "
+                                "so far (SNOTEL water; Collins privately).")]),
+        ("Models", "day by day, every model, every point", [
+            ("Days", f"{day_end:02d}00 MST to {day_end:02d}00 MST, named by the day the snow falls and the morning it's "
+                     f"reported (\"Thu-Fri\")."),
+            ("Columns", f"Deterministic: water and snow. Ensembles: wet/N (members with &ge; {ev:.2f}\" water) and mean "
+                        f"water. Deterministic to {rc['deterministic_lead_hours']} h after the run, ensembles to "
+                        f"{rc['ensemble_lead_hours']} h; - = not covered."),
+            ("* / obs so far", "* = the run started during that day (only its part). obs so far = what has fallen in "
+                               "the first day up to now (Collins at Alta, SNOTEL water elsewhere)."),
+            ("Top line", "Whether every model run due in the last 2 days arrived; a stale model is named.")]),
+        ("Verified", "finished storms vs the forecasts", [
+            ("Verified when", f"{sc['gap_hours']} h dry at the SNOTEL gauge; the window then covers the observed precip "
+                              f"(and Collins's own steady precip)."),
+            ("Observed snow", "Alta: Collins hours, else the NWS statement, else a hand total, else 0 if the gauge was "
+                              "dry. Other points are scored on water."),
+            ("CHECK", f"Collins and the NWS statement differ by at least {pns.get('check_min_in', '?')}\" and more than "
+                      f"{pns.get('check_share', 0):.0%}: look at the hourly readings before trusting the total."),
+            ("Bin score", f"Right bin +{bs['reward']}, {bs['free_bins']} bin off 0, each further &minus;{bs['per_bin']}; "
+                          f"false alarm (FA) or miss (&ge; {ev:.2f}\" water) scores at most {bs['event_cap']:+g}. "
+                          f"\"last\" = last run before the storm; \"at 24 h / 72 h\" = runs that far ahead."),
+            ("Every run / 12 h blocks", f"Every run up to {v['score_runs_hours']} h before: average bin score, snow "
+                                        f"error (w = water error), and each 12 h block's water error and FA/miss."),
+            ("Season tables", "All verified storms by lead time, by forecast regime, and blocks by observed regime."),
+            ("Freezing level", "Model vs SLC balloons (00z / 12z): average error (+ = model too warm), average miss, "
+                               "balloon count; wet = precip observed.")]),
+        ("Worked example", "the newest verified storm, start to finish", None),
+    ]
+    menu = " &middot; ".join(f"<a href='#g{i}'>{escape(t)}</a>" for i, (t, _, _) in enumerate(sections))
+    body = "".join(f"<h2 id='g{i}'>{escape(t)} <span class='muted'>({escape(sub)})</span></h2>"
+                   + (_guide_table(rows) if rows is not None else guide_example(storms, binned, cfg))
+                   for i, (t, sub, rows) in enumerate(sections))
+    css = CSS + "dl{margin:4px 0 8px}dt{font-weight:600;margin-top:8px}dd{margin:2px 0 0 0}"
+    return (f"<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' "
+            f"content='width=device-width,initial-scale=1'><title>Cottonwoods guide</title><style>{css}</style></head>"
+            f"<body><main><h1>Guide</h1><p class='muted'>What each page shows and the rules behind it. Thresholds as of "
+            f"{escape(timefmt.now_line(now))}.</p><p>{menu}</p>{body}</main></body></html>")
 
 
 def render_html(storms: pd.DataFrame, fc: pd.DataFrame, cfg: dict, now, text: str = "",

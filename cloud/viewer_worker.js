@@ -21,8 +21,11 @@ const REPORTS = {                                  // path -> bucket key (the pa
   "/storms.txt": "data/reports/storms_latest.txt",
   "/verified": "data/reports/verified_latest.txt",
   "/models": "data/reports/models_latest.txt",
+  "/guide": "data/reports/guide.html",
 };
-const TITLES = { "/storms": "Storms", "/storms.txt": "Storms (text)", "/verified": "Verified", "/models": "Models" };
+const TITLES = { "/storms": "Storms", "/storms.txt": "Storms (text)", "/verified": "Verified", "/models": "Models",
+  "/guide": "Guide" };
+const HTML_PAGES = ["/storms", "/guide"];          // the pass's own HTML pages, shown with the viewer's menu on top
 const LOG_PREFIX = "data/logs/cloud/models_";      // + YYYY-MM.log, one per month (pass.yml "Start this pass's log")
 const PASS_MARK = "===== ";                        // pass.yml: first line of every pass
 const STEPS_MARK = "----- steps: ";                // pass.yml: "Log the step results", last line of a pass
@@ -147,7 +150,7 @@ pre .p{color:var(--bad);font-weight:600}details summary{cursor:pointer;color:var
 
 function nav(path) {
   const items = [["/", "Passes"], ["/storms", "Storms"], ["/verified", "Verified"], ["/models", "Models"],
-    ["/log", "Log"], ["/storms.txt", "Storms text"]];
+    ["/log", "Log"], ["/storms.txt", "Storms text"], ["/guide", "Guide"]];
   return `<nav class="cwx">${items.map(([p, t]) =>
     `<a href="${p}"${p === path ? ' class="on"' : ""}>${t}</a>`).join("")}</nav>`;
 }
@@ -219,7 +222,7 @@ async function reportPage(env, path, url, now) {
   const obj = await env.BUCKET.get(REPORTS[path]);
   if (!obj) return page(path, TITLES[path], `<h1>${TITLES[path]}</h1><p class="bad">Not in the bucket yet.</p>`);
   const text = await obj.text();
-  if (path === "/storms") {                          // the pass's own HTML page, with the viewer's menu on top
+  if (HTML_PAGES.includes(path)) {                  // the pass's own HTML page, with the viewer's menu on top
     return text.replace(/<\/head>/i, `<style>${STYLE.match(/nav\.cwx[\s\S]*?\.on\{[^}]*\}/)[0]}</style></head>`)
       .replace(/<body>/i, `<body>${nav(path)}`);
   }
