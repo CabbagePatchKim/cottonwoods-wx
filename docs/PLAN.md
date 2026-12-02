@@ -46,6 +46,17 @@ steps finish; keep it short.
    Also 11/20: docs/FORECAST_CHECKLIST.md (+ .txt), docs/STORM_NOTES.md (11/19-20 storm; owner's 11/23 forecast to
    score Monday). Next: LEARNING_PLAN steps 0 (GFS dryness check - Atwater ran far under Collins on 11/19-20) and 2.
 
+## IN MAIN 12/01 (not released): 700 mb pattern maps
+- Owner 12/01 ("make the change, test it on this weekend's storm"): patterns add u700_ms, v700_ms, t700_k, rh700_pct
+  (GFS / GEFS mean + spread / IFS; both grids). patterns.fields_of names fields by (short name, level): u / v / t
+  come at two levels. Real pull 12/02: GFS 00z, GEFS 00z, IFS 12/01 12z all 4 columns, no nulls. Size per run
+  +50-70% (GFS 4.3 -> 6.8 MB, GEFS 3.4 -> 5.1, IFS 3.5 -> 5.9). BUCKET: 2.88 GB of 10 GB free tier on 12/01,
+  patterns 1.35 GB (~1.2 GB/month) -> ~1.9 GB/month with 700 mb: full around late March. Decide before then
+  (float16 maps halve it; or prune old pattern runs). Live only after a release; older runs lack the columns.
+  Dry-check findings 12/01: Atwater gauge = 0.93 x NWS Collins water (10 storms, same windows); the backfill's 3x
+  model dryness is mostly storm selection (wet-only storms); unconditional day-2 obs/fc 10/20-11/29: GFS 1.76, IFS
+  1.56, GDPS 1.14, RRFS 0.95, HRRR 0.91 (LEARNING_PLAN step 0). Backfill needs dry-day runs before step 3.
+
 ## IN MAIN 11/19 (not released)
 - U of U parser: "0:1 /  -%" (zero snow ratio, UUGFS) dropped hours; fixed + test (1 of 278 live runs affected).
 - park_city point at the Thaynes Canyon SNOTEL (IN THE PUBLIC FEED from v1.13, owner 11/19; label "Thaynes Canyon SNOTEL"), verified on its gauge and

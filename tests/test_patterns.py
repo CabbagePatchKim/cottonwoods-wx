@@ -12,20 +12,24 @@ from cottonwoods import bucket, patterns
 from helpers import make_cfg
 
 
-def _grid(res, values):
-    """A global lat-lon dataset at `res` deg (0..360 longitudes, like GFS), each variable filled by values(lat, lon)."""
+def _grid(res, values, level=None):
+    """A global lat-lon dataset at `res` deg (0..360 longitudes, like GFS), each variable filled by values(lat, lon);
+    `level` = the scalar isobaricInhPa coordinate cfgrib gives a single-level pressure field."""
     lat = np.arange(90, -90 - res / 2, -res)
     lon = np.arange(0, 360, res)
     la, lo = np.meshgrid(lat, lon, indexing="ij")
-    return xr.Dataset({k: (("latitude", "longitude"), f(la, lo)) for k, f in values.items()},
-                      coords={"latitude": lat, "longitude": lon})
+    coords = {"latitude": lat, "longitude": lon}
+    if level is not None:
+        coords["isobaricInhPa"] = float(level)
+    return xr.Dataset({k: (("latitude", "longitude"), f(la, lo)) for k, f in values.items()}, coords=coords)
 
 
 def test_box_is_cut_on_the_1_degree_grid_with_minus_180_longitudes_and_relative_vorticity():
     cfg = make_cfg()
-    ds = _grid(1.0, {"gh": lambda la, lo: 5500 + la, "absv": lambda la, lo: 2 * patterns.OMEGA * np.sin(np.radians(la)),
-                     "prmsl": lambda la, lo: np.full_like(la, 101300.0)})
+    ds = _grid(1.0, {"gh": lambda la, lo: 5500 + la, "absv": lambda la, lo: 2 * patterns.OMEGA * np.sin(np.radians(la))},
+               level=500)
     got = patterns.cut_box(ds, cfg["patterns"])
+    got.update(patterns.cut_box(_grid(1.0, {"prmsl": lambda la, lo: np.full_like(la, 101300.0)}), cfg["patterns"]))
     z = got["z500_m"]
     assert (z["lat"].min(), z["lat"].max(), z["lon"].min(), z["lon"].max()) == (25, 60, -150, -90)
     assert len(z) == 36 * 61 and np.allclose(z["z500_m"], 5500 + z["lat"])
@@ -35,16 +39,37 @@ def test_box_is_cut_on_the_1_degree_grid_with_minus_180_longitudes_and_relative_
 
 def test_finer_grids_are_averaged_over_each_1_degree_cell():
     cfg = make_cfg()
-    checker = _grid(0.25, {"vo": lambda la, lo: np.where((np.round(la * 4) + np.round(lo * 4)) % 2 == 0, 1.0, -1.0) * 1e-4,
-                           "t": lambda la, lo: np.full_like(la, 280.0)})
+    checker = _grid(0.25, {"vo": lambda la, lo: np.where((np.round(la * 4) + np.round(lo * 4)) % 2 == 0, 1.0, -1.0) * 1e-4},
+                    level=500)
     got = patterns.cut_box(checker, cfg["patterns"])
+    got.update(patterns.cut_box(_grid(0.25, {"t": lambda la, lo: np.full_like(la, 280.0)}, level=850), cfg["patterns"]))
     assert np.abs(got["vort500_s"]["vort500_s"]).max() < 2e-5             # grid-scale noise averages out
     assert np.allclose(got["t850_k"]["t850_k"], 280.0)                      # a smooth field is left alone
 
 
+def test_fields_at_two_pressure_levels_are_stored_apart_by_level():
+    """cfgrib returns u at 250 and 700 mb as one array with an isobaricInhPa dimension: each level is its own column
+    (700 mb added 2026-12-01), and a level we don't store (500 mb wind) is left out."""
+    cfg = make_cfg()
+    one = _grid(1.0, {"u": lambda la, lo: np.zeros_like(la)})
+    lev = [250.0, 500.0, 700.0]
+    ds = xr.Dataset({"u": (("isobaricInhPa", "latitude", "longitude"),
+                           np.stack([np.full(one["u"].shape, v) for v in (40.0, 25.0, 10.0)])),
+                     "t": (("isobaricInhPa", "latitude", "longitude"),
+                           np.stack([np.full(one["u"].shape, v) for v in (220.0, 250.0, 265.0)]))},
+                    coords={"isobaricInhPa": lev, "latitude": one["latitude"], "longitude": one["longitude"]})
+    got = patterns.cut_box(ds, cfg["patterns"])
+    assert set(got) == {"u250_ms", "u700_ms", "t700_k"}                    # no u500 / t250 / t500 columns
+    assert np.allclose(got["u250_ms"]["u250_ms"], 40.0) and np.allclose(got["u700_ms"]["u700_ms"], 10.0)
+    assert np.allclose(got["t700_k"]["t700_k"], 265.0)
+    rh = patterns.native_box(_grid(0.25, {"r": lambda la, lo: np.full_like(la, 85.0)}, level=700), cfg["patterns"]["inner"])
+    assert np.allclose(rh["rh700_pct"]["rh700_pct"], 85.0)
+
+
 def test_the_utah_box_keeps_each_models_own_grid_points_unaveraged():
     cfg = make_cfg()
-    checker = _grid(0.25, {"vo": lambda la, lo: np.where((np.round(la * 4) + np.round(lo * 4)) % 2 == 0, 1.0, -1.0) * 1e-4})
+    checker = _grid(0.25, {"vo": lambda la, lo: np.where((np.round(la * 4) + np.round(lo * 4)) % 2 == 0, 1.0, -1.0) * 1e-4},
+                    level=500)
     got = patterns.native_box(checker, cfg["patterns"]["inner"])["vort500_s"]
     assert len(got) == 41 * 61                                              # 35-45 N x 120-105 W every 0.25 deg
     assert np.allclose(np.abs(got["vort500_s"]), 1e-4)                      # the shortwave-scale signal is kept

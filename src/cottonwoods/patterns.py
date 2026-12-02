@@ -10,6 +10,8 @@ Per run, every 6 h, two grids (column `grid`; config `patterns`):
 Fields:
     z500_m     500 mb height             vort500_s  500 mb RELATIVE vorticity (GFS's absolute vorticity minus f)
     u250_ms, v250_ms  250 mb wind (jet)  mslp_hpa   sea-level pressure        t850_k     850 mb temperature
+    u700_ms, v700_ms  700 mb wind        t700_k     700 mb temperature        rh700_pct  700 mb relative humidity
+    (700 mb added 2026-12-01: crest level at Alta, where 850 mb is underground; older runs lack these columns)
 GEFS adds the ensemble spread of each (<field>_sd) next to its mean; GEFS has no vorticity. Sources (checked
 2026-10-29), native resolution and download per step: GFS 0.25 deg ~2.5 MB (NCEP's own 1 deg file is interpolated,
 not averaged: its vorticity matched IFS at r 0.37 vs 0.57 for 0.25 averaged), GEFS mean + spread 0.5 deg ~1 MB,
@@ -30,19 +32,27 @@ from .archive.io import read_df, suffix_for, write_df
 from .config import ARCHIVE_DIR
 
 OMEGA = 7.2921e-5                                  # Earth's rotation (1/s), for the Coriolis parameter f
-NCEP = r":(HGT|ABSV):500 mb:|:(UGRD|VGRD):250 mb:|:PRMSL:|:TMP:850 mb:"
+NCEP = (r":(HGT|ABSV):500 mb:|:(UGRD|VGRD):(250|700) mb:|:PRMSL:|:TMP:(850|700) mb:|:RH:700 mb:")
 SPECS = {   # model -> its Herbie settings per product ("" = the field itself, "_sd" = ensemble spread)
     "GFS": {"": {"model": "gfs", "product": "pgrb2.0p25"}, "search": NCEP},
     "GEFS": {"": {"model": "gefs", "product": "atmos.5", "member": "avg"},
              "_sd": {"model": "gefs", "product": "atmos.5", "member": "spr"}, "search": NCEP},
     "IFS": {"": {"model": "ifs", "product": "oper", "resolution": "0p25"},
-            "search": r":(gh|vo):500:pl|:(u|v):250:pl|:msl:|:t:850:pl"},
+            "search": r":(gh|vo):500:pl|:(u|v):(250|700):pl|:msl:|:t:(850|700):pl|:r:700:pl"},
 }
-COLUMNS = {"gh": "z500_m", "absv": "vort500_s", "vo": "vort500_s", "u": "u250_ms", "v": "v250_ms",
-           "prmsl": "mslp_hpa", "msl": "mslp_hpa", "t": "t850_k"}
+# (GRIB short name, pressure level in mb) -> column; sea-level pressure has no pressure level (None). u, v and t come
+# at two levels each, so a field is named by its level, never by its short name alone.
+COLUMNS = {("gh", 500): "z500_m", ("absv", 500): "vort500_s", ("vo", 500): "vort500_s",
+           ("u", 250): "u250_ms", ("v", 250): "v250_ms", ("prmsl", None): "mslp_hpa", ("msl", None): "mslp_hpa",
+           ("t", 850): "t850_k",
+           # 700 mb, crest level at Alta (owner 2026-12-01): wind shifts, cold advection and moisture upstream
+           ("u", 700): "u700_ms", ("v", 700): "v700_ms", ("t", 700): "t700_k", ("r", 700): "rh700_pct"}
+NO_LEVEL = {"prmsl", "msl"}
 SCALE = {"mslp_hpa": 0.01}                          # Pa -> hPa
-# The stored fields, for the planned pattern analysis (trough timing, model/run comparisons): kept on purpose
-FIELDS = ["z500_m", "vort500_s", "u250_ms", "v250_ms", "mslp_hpa", "t850_k"]
+# The stored fields, for the planned pattern analysis (trough timing, model/run comparisons): kept on purpose.
+# Runs archived before 2026-12-01 have no 700 mb columns.
+FIELDS = ["z500_m", "vort500_s", "u250_ms", "v250_ms", "mslp_hpa", "t850_k",
+          "u700_ms", "v700_ms", "t700_k", "rh700_pct"]
 
 
 def pattern_dir(root: Path | None = None) -> Path:
@@ -73,14 +83,31 @@ def area_mean(vals: np.ndarray, res: float, step: float) -> np.ndarray:
     return np.apply_along_axis(lambda r: np.convolve(r, k, mode="same"), 1, vals)
 
 
-def _frame(var: str, vals: np.ndarray, lats: np.ndarray, lons: np.ndarray) -> tuple[str, pd.DataFrame]:
-    """(column, long frame lat/lon/value) for one field's values on the given grid rows/columns, in our units."""
-    col = COLUMNS[var]
+def fields_of(ds):
+    """(GRIB short name, column, 2-D values) for every stored field in one decoded dataset. A variable holding several
+    pressure levels (cfgrib puts u at 250 and 700 mb in one array) gives one field per level."""
+    for var in ds.data_vars:
+        da = ds[var]
+        if var in NO_LEVEL or "isobaricInhPa" not in da.coords:
+            levels, arrays = [None], [da.values]
+        elif "isobaricInhPa" in da.dims:
+            levels = [int(round(float(x))) for x in da["isobaricInhPa"].values]
+            arrays = [da.sel(isobaricInhPa=x).values for x in da["isobaricInhPa"].values]
+        else:
+            levels, arrays = [int(round(float(da["isobaricInhPa"].values)))], [da.values]
+        for lev, vals in zip(levels, arrays):
+            col = COLUMNS.get((var, None if var in NO_LEVEL else lev))
+            if col:
+                yield var, col, vals
+
+
+def _frame(var: str, col: str, vals: np.ndarray, lats: np.ndarray, lons: np.ndarray) -> pd.DataFrame:
+    """Long frame lat/lon/value for one field's values on the given grid rows/columns, in our units."""
     vals = vals * SCALE.get(col, 1.0)
     if var == "absv":                                       # absolute -> relative vorticity
         vals = vals - 2 * OMEGA * np.sin(np.radians(lats))[:, None]
     la, lo = np.meshgrid(lats, lons, indexing="ij")
-    return col, pd.DataFrame({"lat": la.ravel().round(2), "lon": lo.ravel().round(2), col: vals.ravel()})
+    return pd.DataFrame({"lat": la.ravel().round(2), "lon": lo.ravel().round(2), col: vals.ravel()})
 
 
 def cut_box(ds, pcfg: dict) -> dict[str, pd.DataFrame]:
@@ -97,10 +124,9 @@ def cut_box(ds, pcfg: dict) -> dict[str, pd.DataFrame]:
     ys = slice(max(yi.min() - pad, 0), yi.max() + pad + 1)
     xs = slice(max(xi.min() - pad, 0), xi.max() + pad + 1)
     out = {}
-    for var in [v for v in ds.data_vars if v in COLUMNS]:
-        sub = area_mean(ds[var].values[ys, xs].astype("float64"), res, step)
-        col, df = _frame(var, sub[np.ix_(yi - ys.start, xi - xs.start)], lat[yi], lon[xi])
-        out[col] = df
+    for var, col, vals in fields_of(ds):
+        sub = area_mean(vals[ys, xs].astype("float64"), res, step)
+        out[col] = _frame(var, col, sub[np.ix_(yi - ys.start, xi - xs.start)], lat[yi], lon[xi])
     return out
 
 
@@ -113,9 +139,8 @@ def native_box(ds, icfg: dict) -> dict[str, pd.DataFrame]:
     yi = np.where((lat >= la0) & (lat <= la1))[0]
     xi = np.where((lon >= lo0) & (lon <= lo1))[0]
     out = {}
-    for var in [v for v in ds.data_vars if v in COLUMNS]:
-        col, df = _frame(var, ds[var].values[np.ix_(yi, xi)].astype("float64"), lat[yi], lon[xi])
-        out[col] = df
+    for var, col, vals in fields_of(ds):
+        out[col] = _frame(var, col, vals[np.ix_(yi, xi)].astype("float64"), lat[yi], lon[xi])
     return out
 
 
