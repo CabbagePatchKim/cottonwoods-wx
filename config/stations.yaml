@@ -353,7 +353,8 @@ archive:
 patterns:
   box: {lat: [25, 60], lon: [-150, -90]}   # Pacific troughs to the Plains
   grid_deg: 1.0
-  first_hour: 6                          # first lead pulled (0 = the analysis; the backfill's maps use 0)
+  first_hour: 0                          # first lead pulled: 0 = the run's own analysis, kept as "what happened" to score
+                                         # the maps against (owner 2026-12-01; was 6). The backfill's maps also use 0
   step_hours: 6
   max_hours: 240
   recent_cycles: 8                       # newest cycles each pass checks (2 days: a missed pass is caught up)

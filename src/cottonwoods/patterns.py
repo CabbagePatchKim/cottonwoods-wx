@@ -180,8 +180,17 @@ def pull_pattern(model: str, init: datetime, cfg: dict, save_dir: str | None = N
         return pd.DataFrame()
     df = pd.concat(frames, ignore_index=True)
     num = [c for c in df.columns if c not in ("grid", "lat", "lon", "lead_hr")]
-    df[num] = df[num].astype("float32")
-    return df[["grid", "lead_hr", "lat", "lon", *num]]
+    return df[["grid", "lead_hr", "lat", "lon", *num]].astype({c: stored_dtype(c) for c in num})
+
+
+def stored_dtype(col: str) -> str:
+    """HALF PRECISION ON DISK (owner 2026-12-01, bucket budget): float16 keeps 3 significant digits (500 mb height to
+    ~4 m, temperature to ~0.1 K, wind to ~0.03 m/s), plenty for maps; vorticity (~1e-4 1/s, near float16's smallest
+    normal number) and sea-level pressure (0.5 hPa steps at 1013) stay float32. load_pattern reads all as float32."""
+    return "float32" if col.split("_")[0] in FULL_PRECISION else "float16"
+
+
+FULL_PRECISION = {"vort500", "mslp"}
 
 
 def archive_pattern(model: str, init: datetime, cfg: dict, root: Path | None = None, puller=None,
@@ -204,4 +213,7 @@ def load_pattern(model: str, init, cfg: dict, root: Path | None = None, grid: st
     """One archived run's maps; grid "1deg" or "native" for just that grid."""
     path = pattern_path(model, init, cfg, root)
     df = read_df(path) if path.exists() else pd.DataFrame()
+    half = [c for c in df.columns if df[c].dtype == "float16"]
+    if half:                                                  # float16 on disk only: no half-precision arithmetic
+        df = df.astype({c: "float32" for c in half})
     return df[df["grid"] == grid] if grid and not df.empty else df

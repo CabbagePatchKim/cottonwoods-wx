@@ -53,6 +53,13 @@ steps finish; keep it short.
   +50-70% (GFS 4.3 -> 6.8 MB, GEFS 3.4 -> 5.1, IFS 3.5 -> 5.9). BUCKET: 2.88 GB of 10 GB free tier on 12/01,
   patterns 1.35 GB (~1.2 GB/month) -> ~1.9 GB/month with 700 mb: full around late March. Decide before then
   (float16 maps halve it; or prune old pattern runs). Live only after a release; older runs lack the columns.
+  SAME DAY (owner "do steps 1-3"): (1) maps start at hour 0 (patterns.first_hour 0: each run's own analysis, kept
+  as "what happened") and are float16 on disk except vort500 / mslp (patterns.stored_dtype; load_pattern returns
+  float32). Real pull 12/02: GFS 3.3 MB, GEFS 3.6, IFS 2.8 per run = BELOW the old float32 size even with 700 mb.
+  (2) AFTER THE 12/4-5 STORM: map analysis -> storm_map_scores.csv (wind shift / cold advection / dry slot / trough
+  timing and position vs the hour-0 maps). (3) Then pruning (first deletion from the bucket: owner signs off first):
+  non-storm runs after ~10 days, keep ~4 runs per storm per model + every hour-0 map.
+  BACKFILL 12/02: laptop ENS (2023-24 -> 2025-26, then backfill_sync push); second PC GEFS 4 winters.
   Dry-check findings 12/01: Atwater gauge = 0.93 x NWS Collins water (10 storms, same windows); the backfill's 3x
   model dryness is mostly storm selection (wet-only storms); unconditional day-2 obs/fc 10/20-11/29: GFS 1.76, IFS
   1.56, GDPS 1.14, RRFS 0.95, HRRR 0.91 (LEARNING_PLAN step 0). Backfill needs dry-day runs before step 3.

@@ -89,8 +89,28 @@ def test_a_run_is_archived_once_and_only_when_nearly_complete():
         except RuntimeError as e:
             assert "still posting" in str(e)
         path, status = patterns.archive_pattern("GFS", init, cfg, root=root, puller=lambda *a, **k: full)
-        assert status == "archived" and patterns.load_pattern("GFS", init, cfg, root)["lead_hr"].nunique() == 40
+        assert status == "archived" and patterns.load_pattern("GFS", init, cfg, root)["lead_hr"].nunique() == len(full)
         assert patterns.archive_pattern("GFS", init, cfg, root=root, puller=None)[1] == "exists"
+
+
+def test_maps_start_at_the_analysis_and_are_stored_half_precision_but_read_as_float32():
+    """Owner 2026-12-01: hour 0 is kept as what happened, and maps are float16 on disk (bucket budget) except
+    vorticity and sea-level pressure; readers always get float32."""
+    cfg = make_cfg()
+    cfg["archive"]["format"] = "parquet"
+    assert patterns.steps(cfg)[0] == 0
+    assert patterns.stored_dtype("z500_m") == "float16" and patterns.stored_dtype("t700_k_sd") == "float16"
+    assert patterns.stored_dtype("vort500_s") == "float32" and patterns.stored_dtype("mslp_hpa") == "float32"
+    df = pd.DataFrame([{"grid": "1deg", "lead_hr": h, "lat": 40.0, "lon": -112.0, "z500_m": 5712.3,
+                        "vort500_s": 1.234e-5, "t700_k": 263.17} for h in patterns.steps(cfg)])
+    df = df.astype({c: patterns.stored_dtype(c) for c in ("z500_m", "vort500_s", "t700_k")})
+    init = datetime(2026, 12, 2)
+    with tempfile.TemporaryDirectory() as d:
+        patterns.archive_pattern("GFS", init, cfg, root=Path(d), puller=lambda *a, **k: df)
+        got = patterns.load_pattern("GFS", init, cfg, Path(d))
+        assert all(got[c].dtype == "float32" for c in ("z500_m", "vort500_s", "t700_k"))
+        assert abs(got["z500_m"].iloc[0] - 5712.3) <= 4 and abs(got["t700_k"].iloc[0] - 263.17) <= 0.13
+        assert abs(got["vort500_s"].iloc[0] - 1.234e-5) < 1e-10
 
 
 def test_bucket_pulls_only_recent_pattern_maps():
