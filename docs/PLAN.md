@@ -46,7 +46,10 @@ steps finish; keep it short.
    Also 11/20: docs/FORECAST_CHECKLIST.md (+ .txt), docs/STORM_NOTES.md (11/19-20 storm; owner's 11/23 forecast to
    score Monday). Next: LEARNING_PLAN steps 0 (GFS dryness check - Atwater ran far under Collins on 11/19-20) and 2.
 
-## IN MAIN 12/01 (not released): 700 mb pattern maps
+## RELEASED v1.13.3 (owner 2026-12-02 "approve 1.13.3"; tag on e3f2776, CI green): the 700 mb / hour-0 / float16
+## pattern maps below. CHECK its first pass: "code v1.13.3", patterns step ok, new pattern files hold lead 0 and
+## u700/v700/t700/rh700 at ~3-4 MB each. Then the 12/4-5 storm's maps -> step (2) after it verifies.
+## (was IN MAIN 12/01) 700 mb pattern maps
 - Owner 12/01 ("make the change, test it on this weekend's storm"): patterns add u700_ms, v700_ms, t700_k, rh700_pct
   (GFS / GEFS mean + spread / IFS; both grids). patterns.fields_of names fields by (short name, level): u / v / t
   come at two levels. Real pull 12/02: GFS 00z, GEFS 00z, IFS 12/01 12z all 4 columns, no nulls. Size per run
