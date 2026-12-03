@@ -46,6 +46,16 @@ steps finish; keep it short.
    Also 11/20: docs/FORECAST_CHECKLIST.md (+ .txt), docs/STORM_NOTES.md (11/19-20 storm; owner's 11/23 forecast to
    score Monday). Next: LEARNING_PLAN steps 0 (GFS dryness check - Atwater ran far under Collins on 11/19-20) and 2.
 
+## IN MAIN 12/02, not released: trend vs earlier runs + ensembles (owner 2026-12-02 "yes build it")
+Owner saw "since last run" say DOWN for the 12/4-5 storm while 2 of 3 ensembles were flat or up. Cause: the trend counted
+only the 3 deterministic models covering the whole storm, each vs ITS OWN previous run (GDPS 12z vs 00z: the 00z was a
+35.8" outlier between 14" and 24", so -11.7" alone; IFS 06z had dipped to 13.8"), and ignored the ensembles. Now
+(trends.model_trends / ensemble_change / runs_label; config trends.baseline_runs 2, steady_water_in 0.05): snow / water
+change = newest full run minus the MEAN of up to 2 full runs before it (timing still vs the previous one); the text trend
+adds each ensemble's mean-water change per point and, at the block point, which runs were compared with totals; the HTML
+"changes" sentence names the runs and adds the ensembles (it no longer lists the wet-share arrow: the timeline table has
+it). On the real storm at 00Z 12/03: Alta SAME -0.8" (was DOWN -3.1"), GEFS +0.16", ENS +0.04". 234 offline tests pass.
+
 ## RELEASED v1.13.3 (owner 2026-12-02 "approve 1.13.3"; tag on e3f2776, CI green): the 700 mb / hour-0 / float16
 ## pattern maps below. CHECK its first pass: "code v1.13.3", patterns step ok, new pattern files hold lead 0 and
 ## u700/v700/t700/rh700 at ~3-4 MB each. Then the 12/4-5 storm's maps -> step (2) after it verifies.

@@ -910,14 +910,52 @@ def test_storm_section_ends_with_each_points_snow_trend_since_the_previous_runs(
                     run("IFS", "2026-11-10 00:00", 0.5), run("IFS", "2026-11-10 06:00", 0.55),
                     run("GDPS", "2026-11-10 00:00", 0.5), run("GDPS", "2026-11-10 12:00", 0.3)])
     text = "\n".join(storm_trend_lines(st, fc, cfg))
-    assert "trend: storm snow vs each model's previous run" in text
+    assert "trend: storm snow, each model's newest run vs the mean of its last 2 runs before it" in text
     alta = next(ln for ln in text.splitlines() if ln.startswith("alta"))
     assert "SAME" in alta and '+0.6"' in alta and "1 / 1 / 1" in alta
     up = pd.concat([fc[fc["model"] != "IFS"], run("IFS", "2026-11-10 00:00", 0.5), run("IFS", "2026-11-10 06:00", 0.9)])
     alta = next(ln for ln in storm_trend_lines(st, up, cfg) if ln.startswith("alta"))
     assert "UP" in alta and '+3.6"' in alta and "2 / 1 / 0" in alta
     snowbird = next(ln for ln in storm_trend_lines(st, fc, cfg) if ln.startswith("snowbird"))
-    assert snowbird.split()[1:] == ["-", "-", "-"]                          # no runs there: nothing to compare
+    assert snowbird.split()[1:] == ["-", "-", "-", "-"]                     # no runs there: nothing to compare
+
+
+def test_trend_compares_with_the_mean_of_earlier_runs_names_them_and_adds_the_ensembles():
+    # owner 2026-12-02: one jumpy GDPS run (35.8" between 14" and 24") made "since last run" say DOWN while both
+    # ensembles rose; compare with the mean of the last 2 runs, say which runs, and show the ensembles' mean water
+    from cottonwoods.report import storm_trend_lines
+    from cottonwoods import trends
+    cfg = make_cfg()
+    st = pd.Series({"fc_start": pd.Timestamp("2026-11-11 00:00"), "fc_end": pd.Timestamp("2026-11-11 12:00")})
+
+    def run(model, init, per_hour, member=np.nan):
+        vs = pd.date_range("2026-11-10 12:00", "2026-11-11 23:00", freq="h")
+        inside = (vs >= st.fc_start) & (vs < st.fc_end)
+        return pd.DataFrame({"model": model, "init": pd.Timestamp(init), "point": "alta", "member": member,
+                             "lead_hr": 1, "valid_start": vs, "valid_end": vs + pd.Timedelta(hours=1),
+                             "qpf_mm": np.where(inside, per_hour * 25.4 / 10, 0.0),
+                             "snow_in": np.where(inside, per_hour, 0.0)})
+    # GDPS 12 storm hours: 01/12z 6", 00z 18" (the jumpy one), 12z 12": vs the mean of 18 and 6 = 12 -> +0.0, not -6
+    det = [run("GDPS", "2026-11-09 12:00", 0.5), run("GDPS", "2026-11-10 00:00", 1.5), run("GDPS", "2026-11-10 12:00", 1.0)]
+    # GEFS members' mean water 0.6" (06z), 0.8" (00z) -> 1.2" (12z): +0.5"
+    ens = [run("GEFS", f"2026-11-10 {h}:00", w / 1.2, member=float(k)) for h, w in (("00", 0.8), ("06", 0.6), ("12", 1.2))
+           for k in range(2)]
+    fc = pd.concat(det + ens, ignore_index=True)
+    m = trends.model_trends(st, fc, cfg, "alta")[0]
+    assert m["model"] == "GDPS" and abs(m["change"]["snow_in"]) < 1e-9
+    assert m["change"]["vs"] == [pd.Timestamp("2026-11-10 00:00"), pd.Timestamp("2026-11-09 12:00")]
+    assert trends.runs_label(m["change"]["newest"], m["change"]["vs"]) == "12z vs 00z / 11-09 12z"
+    lines = storm_trend_lines(st, fc, cfg)
+    alta = next(ln for ln in lines if ln.startswith("alta"))
+    assert "SAME" in alta and 'GEFS +0.50"' in alta
+    text = "\n".join(lines)
+    assert 'GDPS  12z vs 00z / 11-09 12z: 12.0" vs 12.0" (+0.0")' in text
+    assert 'GEFS  12z vs 06z / 00z: mean water 1.20" vs 0.70" (+0.50")' in text
+    from cottonwoods import htmlreport
+    s = htmlreport.changes_sentence(trends.model_trends(st, fc, cfg, "alta"),
+                                    trends.ensemble_trends(st, fc, cfg, "alta"), "Alta", cfg)
+    assert "GDPS 12z vs 00z / 11-09 12z +0.0&quot;" in s or 'GDPS 12z vs 00z / 11-09 12z +0.0"' in s
+    assert "GEFS 12z vs 06z / 00z 0.70&rarr;1.20" in s and "(+0.50" in s
 
 
 def test_storm_trend_counts_only_runs_that_cover_the_whole_storm():
@@ -937,11 +975,11 @@ def test_storm_trend_counts_only_runs_that_cover_the_whole_storm():
     partial = pd.concat([run("HRRR", "2026-11-10 00:00", "2026-11-11 06:00"),
                          run("HRRR", "2026-11-10 06:00", "2026-11-12 00:00")])
     alta = next(ln for ln in storm_trend_lines(st, partial, cfg) if ln.startswith("alta"))
-    assert alta.split()[1:] == ["-", "-", "-"]
+    assert alta.split()[1:] == ["-", "-", "-", "-"]
     # the newest run partial (ends early) and the older one full: also left out
     late = pd.concat([run("HRRR", "2026-11-10 00:00", "2026-11-12 00:00"),
                       run("HRRR", "2026-11-10 06:00", "2026-11-11 06:00")])
-    assert next(ln for ln in storm_trend_lines(st, late, cfg) if ln.startswith("alta")).split()[1:] == ["-", "-", "-"]
+    assert next(ln for ln in storm_trend_lines(st, late, cfg) if ln.startswith("alta")).split()[1:] == ["-", "-", "-", "-"]
     # once two runs cover it all, it counts: same snow = SAME
     both = pd.concat([partial, run("HRRR", "2026-11-10 12:00", "2026-11-12 00:00")])
     alta = next(ln for ln in storm_trend_lines(st, both, cfg) if ln.startswith("alta"))

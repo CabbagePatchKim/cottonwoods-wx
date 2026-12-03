@@ -80,7 +80,9 @@ def test_trends_compare_the_newest_full_run_with_the_previous_and_read_the_direc
                    ignore_index=True)
     m = trends.model_trends(st, fc, cfg, "alta")[0]
     assert m["model"] == "GFS" and len(m["runs"]) == 3 and m["runs"][0]["init"] == pd.Timestamp("2026-11-01 12:00")
-    assert abs(m["change"]["snow_in"] - 8 * 0.4) < 1e-9 and m["direction"] == "up"       # 8 wet steps x 1 mm x 0.4
+    assert abs(m["change"]["snow_in"] - 8 * 1.5 * 0.4) < 1e-9 and m["direction"] == "up"  # 3 mm vs mean(2, 1), x 8 x 0.4
+    assert m["change"]["onset_h"] == 0.0 and m["change"]["vs"] == [pd.Timestamp("2026-11-01 06:00"),
+                                                                    pd.Timestamp("2026-11-01 00:00")]
     assert trends.direction([5.0, 5.4, 4.8], 1.0) == "steady" and trends.direction([5, 9, 4], 1.0) == "mixed"
 
 

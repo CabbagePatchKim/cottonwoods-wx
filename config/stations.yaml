@@ -211,6 +211,10 @@ trends:
   rate_hours: 3            # rates averaged over 3 h, so hourly and 3-hourly models compare fairly
   runs: 4                  # runs per model shown in the trend (newest first) and used for convergence
   steady_in: 1.0           # run-to-run changes smaller than this count as steady
+  baseline_runs: 2         # snow / water change = newest full run minus the MEAN of up to this many full runs before it
+                           # (owner 2026-12-02: one jumpy run, e.g. GDPS 00z 35.8" between 14" and 24", swung "since last
+                           # run" on its own; timing shifts still compare with the single previous run)
+  steady_water_in: 0.05    # ensemble mean-water changes smaller than this count as steady (owner 2026-12-02)
 html:
   # Confidence per resort from the ENSEMBLES (owner 2026-11-28, htmlreport.ensemble_confidence). Each ensemble covering
   # the whole storm is one family with equal weight (GEFS = ENS, whatever their member counts). Three tests:

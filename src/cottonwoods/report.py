@@ -465,27 +465,45 @@ def _storm_table(models: list[dict], points: list[str], tail_w: dict[str, int],
 
 def storm_trend_lines(st, fc: pd.DataFrame, cfg: dict) -> list[str]:
     """The last part of a storm's section (owner, 2026-11-10): is each point's snow trending up, down or the same?
-    The median of each model's change in storm snow vs its previous run (trends.model_trends: both runs covering the
-    whole storm; the same numbers as the HTML summary's "since last run"); SAME = under trends.steady_in either way.
-    Also how many models moved each way. "-" where no model has two full runs yet (a new storm)."""
-    from .trends import model_trends                  # trends imports this module
+    The median of each model's change in storm snow: its newest run vs the mean of up to trends.baseline_runs runs
+    before it, all covering the whole storm (trends.model_trends; the same numbers as the HTML summary's "since last
+    runs"); SAME = under trends.steady_in either way; how many models moved each way. Owner 2026-12-02: also each
+    ensemble's change in members' mean water per point (the deterministic median alone said DOWN while both ensembles
+    rose), then, at the block point, which runs each model was compared with and the totals. "-" where no model has two
+    full runs yet (a new storm)."""
+    from .trends import model_trends, ensemble_trends, ensemble_change, runs_label   # trends imports this module
     if "snow_in" not in fc.columns:                   # runs without snow (water-only test runs): nothing to trend
         return []
-    steady = cfg["trends"]["steady_in"]
-    rows = []
+    tc = cfg["trends"]
+    steady, nb = tc["steady_in"], tc["baseline_runs"]
+    bp = cfg["storms"]["block_point"]
+    rows, detail = [], []
     for p, v in cfg["points"].items():
-        ch = [m["change"]["snow_in"] for m in model_trends(st, fc, cfg, p) if m["change"]]
+        mt = model_trends(st, fc, cfg, p)
+        ec = [(m["model"], ensemble_change(m, nb)) for m in ensemble_trends(st, fc, cfg, p)]
+        ec = [(name, c) for name, c in ec if c]
+        ens = "  ".join(f"{name} {c['water_in']:+.2f}\"" for name, c in ec) or "-"
+        if p == bp:
+            detail = ([f"    compared at {v.get('label', p)} (snow, newest run vs the mean of the runs after 'vs'):"]
+                      + [f"      {m['model']:<5} {runs_label(m['change']['newest'], m['change']['vs'])}: "
+                         f"{m['runs'][0]['timeline']['snow']:.1f}\" vs {m['change']['base_snow_in']:.1f}\" "
+                         f"({m['change']['snow_in']:+.1f}\")" for m in mt if m["change"]]
+                      + [f"      {name:<5} {runs_label(c['newest'], c['vs'])}: mean water {c['now_in']:.2f}\" vs "
+                         f"{c['base_in']:.2f}\" ({c['water_in']:+.2f}\")" for name, c in ec])
+        ch = [m["change"]["snow_in"] for m in mt if m["change"]]
         if not ch:
-            rows.append((v.get("label", p), "-", "-", "-"))
+            rows.append((v.get("label", p), "-", "-", "-", ens))
             continue
         med, up, down = float(np.median(ch)), sum(c >= steady for c in ch), sum(c <= -steady for c in ch)
         word = "UP" if med >= steady else "DOWN" if med <= -steady else "SAME"
-        rows.append((v.get("label", p), word, f"{med:+.1f}\"", f"{up} / {down} / {len(ch) - up - down}"))
+        rows.append((v.get("label", p), word, f"{med:+.1f}\"", f"{up} / {down} / {len(ch) - up - down}", ens))
     w = max(len(r[0]) for r in rows)
-    return ([f"    trend: storm snow vs each model's previous run, only runs covering the whole storm (median change; "
-             f"SAME = under {steady:g}\" either way)",
-             f"{'point':<{w}}  trend  change  models up / down / same"]
-            + [f"{a:<{w}}  {b:<5}  {c:>6}  {d}" for a, b, c, d in rows])
+    return ([f"    trend: storm snow, each model's newest run vs the mean of its last {nb} runs before it (only runs "
+             f"covering the whole storm; median change; SAME = under {steady:g}\" either way); ensembles: change in "
+             f"members' mean water, same comparison",
+             f"{'point':<{w}}  trend  change  models up / down / same  ensembles (mean water)"]
+            + [f"{a:<{w}}  {b:<5}  {c:>6}  {d:<23}  {e}" for a, b, c, d, e in rows]
+            + (detail if len(detail) > 1 else []))
 
 
 def render_storms(storms: pd.DataFrame, fc: pd.DataFrame, cfg: dict, now: pd.Timestamp,
@@ -498,7 +516,8 @@ def render_storms(storms: pd.DataFrame, fc: pd.DataFrame, cfg: dict, now: pd.Tim
     can't see the whole storm, and a 0 would read like a forecast). A storm whose window has ended gets one
     "awaiting verification" line, like the feed leaving it out (owner, 2026-10-28). Times are Mountain.
     Under each storm's totals: the same runs in fixed 12 h blocks (storm_block_lines), where short-range runs count.
-    Last: whether each point's snow is trending up, down or the same since each model's previous run (storm_trend_lines).
+    Last: whether each point's snow is trending up, down or the same vs each model's previous runs, with the ensembles'
+    mean water (storm_trend_lines).
     readings: Alta Collins readings for the storm under way (Collins rows in the 12 h blocks). PRIVATE: pass them
     only for the saved file, never for printed output (the pass log is public).
     """

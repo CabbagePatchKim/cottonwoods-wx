@@ -529,7 +529,8 @@ backfill; then keep / fix / drop. No new features until then. Tick its steps off
   data/reports/storms_latest.html next to the text (htmlreport.render_html: one self-contained file, inline CSS, no
   scripts, light/dark). Per open storm: per-resort summary (owner's bin of the median of full deterministic runs,
   median, range, median change vs each model's previous run, ensemble wet share, confidence from config
-  html.confidence), a "changes since last run" sentence, CHANCES (probs.py, UNCALIBRATED shares of members: GEFS/ENS
+  html.confidence), a "changes" sentence (12/02: vs the mean of trends.baseline_runs runs, runs named, ensembles' mean
+  water too), CHANCES (probs.py, UNCALIBRATED shares of members: GEFS/ENS
   storm water >= probs.water_in, snow bins with members' water x the family deterministic run's snow per inch in each
   12 h block (probs.families GEFS->GFS, ENS->IFS; owner 2026-10-30: kept, with a page note that these bins
   reflect water spread only, every member sharing that run's temperatures); the time-lagged high-res set (probs.lagged: HRRR/NAMNEST/NAM/RDPS
@@ -606,7 +607,7 @@ incl. Alta, archived as text) as an automated Alta-total source.
 5b. BUILT 2026-10-29 (in main, runs from the next release: pass step "Pattern maps", skipped by v1.4):
    src/cottonwoods/patterns.py + scripts/archive_patterns.py, config `patterns`, data/archive/patterns/model=*/init=*.
    GFS (0.25 deg source), GEFS mean + spread (0.5), IFS (00/12z) every 6 h to 240 h, all AREA-AVERAGED onto 1 deg,
-   25-60N x 150-90W: z500, relative vort500 (GFS absv - f), u/v250, mslp, t850, and (12/01, not released) u/v/t/rh 700 mb. PLUS (owner 2026-10-29, shortwaves
+   25-60N x 150-90W: z500, relative vort500 (GFS absv - f), u/v250, mslp, t850, and (v1.13.3, 12/02) u/v/t/rh 700 mb. PLUS (owner 2026-10-29, shortwaves
    matter) grid "native": 35-45N x 120-105W at each model's own grid points (GFS/IFS 0.25, GEFS 0.5), NOT averaged,
    to 120 h (patterns.inner). Real 48 h GFS: Utah-box peak vort500 3.3e-4 native vs 1.0e-4 at 1 deg. 3.4-4.3 MB/run,
    ~38 MB/day, ~1.2 GB/month in the bucket (season ~7 GB: watch R2's 10 GB free tier; float16 would halve it).

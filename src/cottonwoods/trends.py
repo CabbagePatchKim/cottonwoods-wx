@@ -5,8 +5,11 @@ Per deterministic run at a point, over the storm window (config trends):
   peak    the rate_hours window with the highest average rate: its start and in/h (a rate_hours average, so 1 h and
           3 h models compare fairly)
   end     end of the last window still at onset_rate_in_hr
-Trends compare a model's newest run with its previous one (onset / peak / end hours earlier or later, snow and water
-up or down) and look at its last `runs` runs for convergence (steady, up, down, or mixed).
+Trends compare a model's newest run with the runs before it: onset / peak / end hours earlier or later vs the single
+previous full run; snow and water vs the MEAN of up to `baseline_runs` previous full runs (owner 2026-12-02: one jumpy
+run swung the median on its own). Each change records which runs it was compared with (`vs`), so the report can say
+"GDPS 12z vs 00z / 01 12z". Ensembles get the same for their members' mean water (ensemble_change). The last `runs` runs
+are also read for convergence (steady, up, down, or mixed).
 """
 from __future__ import annotations
 
@@ -62,8 +65,10 @@ def direction(snow: list[float], steady_in: float) -> str:
 
 def model_trends(st, fc: pd.DataFrame, cfg: dict, point: str) -> list[dict]:
     """Per deterministic model (display order): its last trends.runs runs reaching the storm, newest first, each
-    {init, full (covers the whole storm), timeline}; change (newest vs previous, both full): onset_h, peak_h, end_h
-    (+ = later), snow_in, water_in; snow_path (full runs' snow, oldest -> newest) and direction."""
+    {init, full (covers the whole storm), timeline}; change (newest full run, when it is the newest run, vs the full runs
+    before it): onset_h, peak_h, end_h (+ = later, vs the previous one), snow_in, water_in (vs the mean of up to
+    trends.baseline_runs previous ones), vs (those runs' inits, newest first), newest / base_snow_in / base_water_in;
+    snow_path (full runs' snow, oldest -> newest) and direction."""
     tc, s, e = cfg["trends"], st.fc_start, st.fc_end
     fp = deterministic(fc[fc["point"] == point])
     out = []
@@ -83,9 +88,13 @@ def model_trends(st, fc: pd.DataFrame, cfg: dict, point: str) -> list[dict]:
         change = None
         if len(full) >= 2 and full[0] is runs[0]:
             a, b = full[1]["timeline"], full[0]["timeline"]
+            base = full[1:1 + tc["baseline_runs"]]
+            snow0 = float(np.mean([r["timeline"]["snow"] for r in base]))
+            water0 = float(np.mean([r["timeline"]["water"] for r in base]))
             change = {"onset_h": _hours(a["onset"], b["onset"]), "peak_h": _hours(a["peak_start"], b["peak_start"]),
-                      "end_h": _hours(a["end"], b["end"]), "snow_in": b["snow"] - a["snow"],
-                      "water_in": b["water"] - a["water"]}
+                      "end_h": _hours(a["end"], b["end"]), "snow_in": b["snow"] - snow0, "water_in": b["water"] - water0,
+                      "newest": full[0]["init"], "vs": [r["init"] for r in base],
+                      "base_snow_in": snow0, "base_water_in": water0}
         path = [r["timeline"]["snow"] for r in reversed(full)]
         out.append({"model": model, "runs": runs, "change": change, "snow_path": path,
                     "direction": direction(path, tc["steady_in"]) if len(path) >= 2 else ""})
@@ -113,3 +122,24 @@ def ensemble_trends(st, fc: pd.DataFrame, cfg: dict, point: str) -> list[dict]:
         if runs:
             out.append({"model": model, "runs": runs})
     return out
+
+
+def ensemble_change(m: dict, baseline_runs: int) -> dict | None:
+    """One ensemble's (an ensemble_trends entry) change in members' mean storm water: its newest run, when it covers the
+    whole storm, minus the mean of up to baseline_runs full runs before it. {newest, vs (inits, newest first), now_in,
+    base_in, water_in} or None (no two full runs, or the newest run is partial)."""
+    full = [r for r in m["runs"] if r["full"]]
+    if len(full) < 2 or full[0] is not m["runs"][0]:
+        return None
+    base = full[1:1 + baseline_runs]
+    b = float(np.mean([r["mean_water_in"] for r in base]))
+    return {"newest": full[0]["init"], "vs": [r["init"] for r in base], "now_in": full[0]["mean_water_in"],
+            "base_in": b, "water_in": full[0]["mean_water_in"] - b}
+
+
+def runs_label(newest, vs: list) -> str:
+    """'18z vs 12z / 06z', with the date added to any run not on the newest run's day: '12z vs 00z / 12-01 12z'."""
+    def one(t):
+        t = pd.Timestamp(t)
+        return f"{t:%H}z" if t.normalize() == pd.Timestamp(newest).normalize() else f"{t:%m-%d %H}z"
+    return f"{one(newest)} vs " + " / ".join(one(t) for t in vs)

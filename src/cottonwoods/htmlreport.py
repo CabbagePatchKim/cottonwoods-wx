@@ -5,11 +5,11 @@ Internal only: never the feed.
 Per storm still ahead or under way, summary first:
   header      window, length, the run that set it, flow / modes / parts
   per resort  the owner's bin (lowest bin containing the median), median and range of the deterministic runs covering
-              the whole storm, change since each model's previous run, ensemble wet share, confidence (html.confidence)
-  changes     one sentence: what moved since the last cycle at storms.block_point
+              the whole storm, change vs each model's previous runs, ensemble wet share, confidence (html.confidence)
+  changes     one sentence: what moved at storms.block_point (models' snow and ensembles' mean water, runs named)
   chances     probs.py, UNCALIBRATED: ensemble water thresholds and snow bins, the time-lagged high-res set
   levels      freezing and snow level at storms.block_point by 12 h block, per model and their median, and how they move
-  timeline    trends.py at storms.block_point: onset / peak / end per model, change vs its previous run, its last runs
+  timeline    trends.py at storms.block_point: onset / peak / end per model, change vs its previous runs, its last runs
 Every term and threshold is explained on the Guide page (guide_html -> data/reports/guide.html, viewer /guide), so
 the storm page itself carries only one-line notes (owner 2026-11-28).
 Then NOAA ALTA (coop) daily observations and storm totals, to compare with Alta Collins by eye, and the full text report
@@ -194,23 +194,34 @@ def summary_note(cfg: dict) -> str:
             f"Confidence comes from the ensembles: <a href='{GUIDE}'>Guide</a>.")
 
 
-def changes_sentence(tr: list[dict], ens: list[dict], label: str, steady: float) -> str:
-    """What moved since each model's previous run at the block point, in one sentence."""
-    ch = [m["change"] for m in tr if m["change"]]
-    if not ch:
+def changes_sentence(tr: list[dict], ens: list[dict], label: str, cfg: dict) -> str:
+    """What moved at the block point, in one sentence: each model's snow (newest run vs the mean of up to
+    trends.baseline_runs runs before it, named), then each ensemble's members' mean water the same way (owner 2026-12-02:
+    the models' median said down while both ensembles rose), then onset shifts."""
+    tc = cfg["trends"]
+    steady = tc["steady_in"]
+    ch = [(m["model"], m["change"]) for m in tr if m["change"]]
+    ec = [(m["model"], trends.ensemble_change(m, tc["baseline_runs"])) for m in ens]
+    ec = [(name, c) for name, c in ec if c]
+    if not ch and not ec:
         return f"{escape(label)}: no model has two runs covering the whole storm yet."
-    up = sum(c["snow_in"] >= steady for c in ch)
-    down = sum(c["snow_in"] <= -steady for c in ch)
-    on = [c["onset_h"] for c in ch if c["onset_h"] is not None]
-    text = (f"{escape(label)}, since each model's previous run: snow up in {up}, down in {down}, about the same in "
-            f"{len(ch) - up - down} of {len(ch)} models (median change {np.median([c['snow_in'] for c in ch]):+.1f}\")")
+    parts = []
+    if ch:
+        up = sum(c["snow_in"] >= steady for _, c in ch)
+        down = sum(c["snow_in"] <= -steady for _, c in ch)
+        parts.append(f"snow up in {up}, down in {down}, about the same in {len(ch) - up - down} of {len(ch)} models "
+                     f"(median {np.median([c['snow_in'] for _, c in ch]):+.1f}\": "
+                     + ", ".join(f"{escape(name)} {escape(trends.runs_label(c['newest'], c['vs']))} "
+                                 f"{c['snow_in']:+.1f}\"" for name, c in ch) + ")")
+    if ec:
+        parts.append("ensemble mean water " + ", ".join(
+            f"{escape(name)} {escape(trends.runs_label(c['newest'], c['vs']))} {c['base_in']:.2f}&rarr;{c['now_in']:.2f}\" "
+            f"({c['water_in']:+.2f}\")" for name, c in ec))
+    on = [c["onset_h"] for _, c in ch if c["onset_h"] is not None]
     if on:
-        text += f"; snow starts earlier in {sum(h < 0 for h in on)}, later in {sum(h > 0 for h in on)}"
-    for m in ens:                                   # only runs covering the whole storm compare fairly
-        full = [r for r in m["runs"] if r["full"]]
-        if len(full) >= 2 and full[0] is m["runs"][0]:
-            text += f"; {m['model']} wet {full[1]['wet']:.0%} &rarr; {full[0]['wet']:.0%}"
-    return text + "."
+        parts.append(f"snow starts earlier in {sum(h < 0 for h in on)}, later in {sum(h > 0 for h in on)}")
+    return (f"{escape(label)}, newest runs vs the mean of the {tc['baseline_runs']} before (runs covering the whole storm): "
+            + "; ".join(parts) + ".")
 
 
 def use_html(st, use, cfg: dict, label: str) -> str:
@@ -306,8 +317,8 @@ def timeline_html(tr: list[dict], ens: list[dict], cfg: dict, label: str) -> str
     tc = cfg["trends"]
     out = [f"<h3>Timeline at {escape(label)}</h3>",
            f"<p class='note'>Snow starts / ends when the {tc['rate_hours']} h average reaches "
-           f"{tc['onset_rate_in_hr']:g}\"/h; peak = the highest {tc['rate_hours']} h average. Change = newest run vs "
-           f"the previous one; last runs = snow of up to {tc['runs']} runs covering the whole storm, oldest first.</p>",
+           f"{tc['onset_rate_in_hr']:g}\"/h; peak = the highest {tc['rate_hours']} h average. Change = newest run's snow "
+           f"vs the mean of up to {tc['baseline_runs']} runs before it; start moved = vs the previous run; last runs = snow of up to {tc['runs']} runs covering the whole storm, oldest first.</p>",
            _table(["model", "run", "snow starts", "peak", "snow ends", "snow", "water", "change", "start moved",
                    "last runs"], rows)]
     if ens:
@@ -433,12 +444,12 @@ def storm_html(st, fc: pd.DataFrame, cfg: dict, use=None) -> str:
             f"{escape(str(st.defining_model))} {escape(timefmt.run(st.defining_init))}</p>{notes}")
     if not models:
         return head + "<p>No model reaches this storm yet.</p>"
-    summary = _table(["", "bin", "median", "range", "models", "since last run", "ensembles wet",
+    summary = _table(["", "bin", "median", "range", "models", "since last runs", "ensembles wet",
                       "ens. water middle half", "confidence"],
                      resort_rows(models, tr, cfg))
     return (head + summary
             + "<p class='note'>" + summary_note(cfg) + "</p>"
-            + f"<div class='changes'>{changes_sentence(tr[bp], ens, label, cfg['trends']['steady_in'])}</div>"
+            + f"<div class='changes'>{changes_sentence(tr[bp], ens, label, cfg)}</div>"
             + levels_html(st, fc, cfg, bp, label)
             + guidance_html(st, fc, models, cfg, bp, label) + chances_html(st, fc, cfg, bp, label)
             + use_html(st, use, cfg, label) + timeline_html(tr[bp], ens, cfg, label))
@@ -578,7 +589,7 @@ def guide_example(storms: pd.DataFrame | None, binned: pd.DataFrame | None, cfg:
 
 
 # Every term a page shows that the Guide must explain (tests/test_htmlreport.py fails when a page gains one it lacks).
-GUIDE_TERMS = ("bin", "median", "range", "since last run", "ensembles wet", "middle half", "confidence", "freezing level",
+GUIDE_TERMS = ("bin", "median", "range", "since last runs", "ensembles wet", "middle half", "confidence", "freezing level",
                "snow level", "chances", "most likely bins", "guidance", "utah snow ensemble", "timeline", "snow starts",
                "peak", "start moved", "last runs", "observed at alta", "noaa alta", "12 h blocks", "rest", "wet/n",
                "obs so far", "bin score", "check", "false alarm", "season tables", "balloons")
@@ -611,8 +622,11 @@ def guide_html(cfg: dict, now, storms: pd.DataFrame | None = None, binned: pd.Da
             ("Bin", "Your snow bin holding the median: the lowest bin that contains it."),
             ("Median / range / models", "Of the deterministic models whose newest run covers the whole storm; snow "
                                         "regime-adjusted where factors exist."),
-            ("Since last run", f"Median change of each model's snow vs its previous run; under {tc['steady_in']:g}\" = "
-                               f"&asymp; steady."),
+            ("Since last runs", f"Median change of each model's snow: its newest run vs the mean of up to "
+                                f"{tc['baseline_runs']} runs before it, all covering the whole storm (one jumpy run "
+                                f"can't swing it alone); under {tc['steady_in']:g}\" = &asymp; steady. The sentence under "
+                                f"the table names the runs compared and adds each ensemble's mean water, compared the "
+                                f"same way (under {tc['steady_water_in']:g}\" = steady)."),
             ("Ensembles wet", f"Share of members with at least {ev:.2f}\" water over the storm, each ensemble weighted "
                               f"equally (runs covering all of it). Whether it snows at all."),
             ("Ens. water middle half", "The members' storm water from the 25th to the 75th percentile, GEFS and ENS "

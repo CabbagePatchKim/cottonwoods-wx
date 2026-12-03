@@ -57,7 +57,7 @@ REQUIRED = {
     "shortwaves": ["grid", "background_km", "detail_km", "min_anomaly_s", "peak_spacing_km", "max_speed_kmh", "allow_west_kmh",
                    "max_gap_hours", "match_radius_km", "first_guess_kmh", "min_maps", "passage_lat_deg", "pva_radius_km", "analysis_lead_hr",
                    "analysis_before_hours", "analysis_after_hours"],
-    "trends": ["onset_rate_in_hr", "rate_hours", "runs", "steady_in"],
+    "trends": ["onset_rate_in_hr", "rate_hours", "runs", "steady_in", "baseline_runs", "steady_water_in"],
     "html": ["confidence", "noaa_days"],
     "verify": ["window_hours", "window_end_utc_hour", "swe_tolerance_hours", "event_swe_in", "snow_bins_in",
                "snow_bins_above", "bin_score", "bin_score_leads_hours", "score_runs_hours", "lead_bands_hours", "pillow_check",
