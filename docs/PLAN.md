@@ -46,7 +46,8 @@ steps finish; keep it short.
    Also 11/20: docs/FORECAST_CHECKLIST.md (+ .txt), docs/STORM_NOTES.md (11/19-20 storm; owner's 11/23 forecast to
    score Monday). Next: LEARNING_PLAN steps 0 (GFS dryness check - Atwater ran far under Collins on 11/19-20) and 2.
 
-## IN MAIN 12/02, not released: trend vs earlier runs + ensembles (owner 2026-12-02 "yes build it")
+## RELEASED v1.13.4 (owner 2026-12-02 "approve 1.13.4"; tag on 452cfc3, CI run 47006509194 green): trend vs earlier
+runs + ensembles. CHECK the first pass: "code v1.13.4", storms step ok, storms_latest.txt trend has the ensembles column
 Owner saw "since last run" say DOWN for the 12/4-5 storm while 2 of 3 ensembles were flat or up. Cause: the trend counted
 only the 3 deterministic models covering the whole storm, each vs ITS OWN previous run (GDPS 12z vs 00z: the 00z was a
 35.8" outlier between 14" and 24", so -11.7" alone; IFS 06z had dipped to 13.8"), and ignored the ensembles. Now
