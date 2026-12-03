@@ -82,6 +82,10 @@ def test_model_schedules_and_gdps_cycles():
     assert cycles(cfg, "GDPS") == [0, 12] and cycles(cfg, "RDPS") == [0, 6, 12, 18]
     ifs00, ifs06 = REGISTRY["IFS"].fxx_list(datetime(2026, 11, 2, 0), cfg), REGISTRY["IFS"].fxx_list(datetime(2026, 11, 2, 6), cfg)
     assert ifs00[-1] == 360 and 147 not in ifs00 and 150 in ifs00 and ifs06[-1] == 144
+    # before IFS 49r1 (2024-11-12) the 06/18z runs stopped at 90 h: asking for 144 h refused them as incomplete
+    old18, old00 = REGISTRY["IFS"].fxx_list(datetime(2024, 3, 20, 18), cfg), REGISTRY["IFS"].fxx_list(datetime(2024, 3, 20, 0), cfg)
+    assert old18[-1] == 90 and len(old18) == 30 and old00[-1] == 360
+    assert REGISTRY["IFS"].fxx_list(datetime(2024, 11, 23, 6), cfg)[-1] == 144
     ens = REGISTRY["ENS"].fxx_list(datetime(2026, 11, 2, 6), cfg)
     assert ens[:3] == [6, 18, 30] and all((6 + h) % 12 == 0 for h in ens)   # valid at 12 and 00 UTC only
     try:

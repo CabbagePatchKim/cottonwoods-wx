@@ -88,9 +88,16 @@ def _gfs_fxx(init: datetime, cfg):
     return list(range(a["gfs_step_hours"], a["gfs_max_fxx"] + 1, a["gfs_step_hours"]))
 
 
+IFS_SHORT_CYCLES_144H = datetime(2024, 11, 12)   # IFS cycle 49r1: 06/18z HRES extended from 90 h to 144 h
+
+
 def _ifs_fxx(init: datetime, cfg):
-    # ECMWF HRES: 00/12z run to 360 h (3-hourly to 144, then 6-hourly); 06/18z stop at 144 h
-    return _steps((3, 144, 3), (150, 360, 6)) if init.hour in (0, 12) else _steps((3, 144, 3))
+    # ECMWF HRES: 00/12z run to 360 h (3-hourly to 144, then 6-hourly); 06/18z stop at 144 h, and at 90 h before
+    # IFS_SHORT_CYCLES_144H (2026-12-02: the backfill asked older 06/18z runs for 144 h and refused them as "still
+    # posting" at 330/396 steps = exactly 90 h; the archive shows no older 06/18z run past 90 h, newer ones to 108 h)
+    if init.hour in (0, 12):
+        return _steps((3, 144, 3), (150, 360, 6))
+    return _steps((3, 144 if init >= IFS_SHORT_CYCLES_144H else 90, 3))
 
 
 def _ens_fxx(init: datetime, cfg):
