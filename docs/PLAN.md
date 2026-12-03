@@ -46,6 +46,17 @@ steps finish; keep it short.
    Also 11/20: docs/FORECAST_CHECKLIST.md (+ .txt), docs/STORM_NOTES.md (11/19-20 storm; owner's 11/23 forecast to
    score Monday). Next: LEARNING_PLAN steps 0 (GFS dryness check - Atwater ran far under Collins on 11/19-20) and 2.
 
+## NEXT SESSION: dry-day (unconditional) backfill (owner 2026-12-02 "lets do this for next session")
+Why: storm-selected runs made the models look ~3x dry (dryness check 12/01); the water multiplier (LEARNING_PLAN step 3)
+needs every day scored. Proposed defaults (owner hasn't changed them): a calendar run list, one 00z run every 2nd day,
+Oct 1 - May 31, to 72 h; GFS (4 winters), IFS (2023-24 on), HRRR (48 h) first, ensembles later; reuse any storm-backfill
+run with the same init. Build: backfill.plan_daily_runs + backfill_runs.py --daily; new scripts/backfill_daily_scores.py
+scoring every 24 h verify window per model / lead (day 1-3) / point vs the SNOTEL gauge (Atwater, else the existing
+fallback): obs/forecast ratio, dry-day false alarms, misses, ratio by event size. ~480 GFS + 360 IFS + 480 HRRR runs;
+run on the PC one model at a time. SNOTEL history 2016-10+ is in the bucket (pushed 12/02).
+Also in main, not released: 1650b89 IFS 06/18z before 2024-11-12 stop at 90 h (backfill only); laptop retrying the 7
+refused IFS runs (joblogs/ifs_retry_20261203.log), push via backfill_sync after the PC's ENS push.
+
 ## RELEASED v1.13.4 (owner 2026-12-02 "approve 1.13.4"; tag on 452cfc3, CI run 47006509194 green): trend vs earlier
 runs + ensembles. CHECK the first pass: "code v1.13.4", storms step ok, storms_latest.txt trend has the ensembles column
 Owner saw "since last run" say DOWN for the 12/4-5 storm while 2 of 3 ensembles were flat or up. Cause: the trend counted
