@@ -954,8 +954,10 @@ def test_trend_compares_with_the_mean_of_earlier_runs_names_them_and_adds_the_en
     from cottonwoods import htmlreport
     s = htmlreport.changes_sentence(trends.model_trends(st, fc, cfg, "alta"),
                                     trends.ensemble_trends(st, fc, cfg, "alta"), "Alta", cfg)
-    assert "GDPS 12z vs 00z / 11-09 12z +0.0&quot;" in s or 'GDPS 12z vs 00z / 11-09 12z +0.0"' in s
-    assert "GEFS 12z vs 06z / 00z 0.70&rarr;1.20" in s and "(+0.50" in s
+    assert s == 'Alta vs the last 2 runs: models same (+0.0": GDPS +0.0); ensemble water up (GEFS +0.50").'
+    tl = htmlreport.timeline_html(trends.model_trends(st, fc, cfg, "alta"), trends.ensemble_trends(st, fc, cfg, "alta"),
+                                  cfg, "Alta")
+    assert "vs runs" in tl and "12z vs 00z / 11-09 12z" in tl and "12z vs 06z / 00z" in tl and "+0.50" in tl
 
 
 def test_storm_trend_counts_only_runs_that_cover_the_whole_storm():

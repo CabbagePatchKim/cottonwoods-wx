@@ -53,8 +53,9 @@ only the 3 deterministic models covering the whole storm, each vs ITS OWN previo
 (trends.model_trends / ensemble_change / runs_label; config trends.baseline_runs 2, steady_water_in 0.05): snow / water
 change = newest full run minus the MEAN of up to 2 full runs before it (timing still vs the previous one); the text trend
 adds each ensemble's mean-water change per point and, at the block point, which runs were compared with totals; the HTML
-"changes" sentence names the runs and adds the ensembles (it no longer lists the wet-share arrow: the timeline table has
-it). On the real storm at 00Z 12/03: Alta SAME -0.8" (was DOWN -3.1"), GEFS +0.16", ENS +0.04". 234 offline tests pass.
+"changes" sentence is short (owner 12/02: "Alta vs the last 2 runs: models same (-0.8": GFS -1.7, GDPS -0.8, IFS +2.2);
+ensemble water up (GEFS +0.16", ENS +0.04"); snow starts later in 1.") and the timeline tables carry the run names
+("vs runs") and each ensemble's water change; the wet-share arrow left the sentence (the timeline table has it). On the real storm at 00Z 12/03: Alta SAME -0.8" (was DOWN -3.1"), GEFS +0.16", ENS +0.04". 234 offline tests pass.
 
 ## RELEASED v1.13.3 (owner 2026-12-02 "approve 1.13.3"; tag on e3f2776, CI green): the 700 mb / hour-0 / float16
 ## pattern maps below. CHECK its first pass: "code v1.13.3", patterns step ok, new pattern files hold lead 0 and
