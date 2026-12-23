@@ -260,6 +260,9 @@ Each published version puts its own copy of this manual here, so this list is cu
   days are filled in on the next update. No fields were added, removed or renamed.
 - **v1.13.2:** no changes to the feed. This version only changes how finished storms are verified behind the
   scenes.
+- **v1.13.5:** no fields added, removed or renamed. A rare download clash that could leave one forecast hour of a
+  run missing for good (an ECMWF run on 12/05 lost its 57 h step) is fixed, so such a gap no longer appears. The
+  rest is behind the scenes (our own experimental forecast in the private reports, never in the feed).
 
 ## 10. Credits and licences
 

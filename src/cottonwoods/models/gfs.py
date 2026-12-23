@@ -14,7 +14,7 @@ import pandas as pd
 
 from .accum import choose_precip, deaccumulate
 from . import fields as fl
-from .fields import open_grib, parallel_hours
+from .fields import fetch_subset, open_grib, parallel_hours
 from .points import nearest_index
 
 
@@ -64,10 +64,10 @@ def _pull_run_aws(init: datetime, fxx_list, points: dict[str, dict], save_dir: s
         if pick is None:
             raise RuntimeError(f"no precip message ending at f{fxx:03d}")
         line, window = pick
-        paths = [h.download(s, verbose=False) for s in (fl.NCEP_LEVELS_ALL_HGT, fl.NCEP_WIND, fl.NCEP_SURFACE)]
+        paths = [fetch_subset(h, s) for s in (fl.NCEP_LEVELS_ALL_HGT, fl.NCEP_WIND, fl.NCEP_SURFACE)]
         # terrain never changes between forecast hours, so it's read with the first hour only
-        hgt = h.download("HGT:surface", verbose=False) if fxx == fxx_list[0] else None
-        return window, h.download(re.escape(line), verbose=False), paths, hgt
+        hgt = fetch_subset(h, "HGT:surface") if fxx == fxx_list[0] else None
+        return window, fetch_subset(h, re.escape(line)), paths, hgt
 
     def decode(fxx, got):
         (a, b), p_path, f_paths, hgt = got

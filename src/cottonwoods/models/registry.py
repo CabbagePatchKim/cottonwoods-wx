@@ -10,6 +10,9 @@ Every model has a KIND (owner, 2026-10-30: the reports keep the three apart):
   guidance       post-processed forecasts from another group at one point (U of U HRRR / GFS at Alta Collins, their
                  machine-learning snow ratio): their own table, scored next to the model they come from
   ensemble       many members (a `member` column): only as chances, plus one compact line per ensemble
+  ours           CWX, our own forecast (cwx.py, owner 2026-12-23): corrected blend of the deterministic models, built
+                 by scripts/cwx.py, never pulled; its own row on the models page and in the storm tables, scored
+                 like a model, never in the medians, the storm windows or the feed
 """
 from __future__ import annotations
 
@@ -32,7 +35,7 @@ class ModelSpec:
     lag_hours: float                             # how long after init the run is typically fully posted
     members: int = 0                             # ensemble size (0 = deterministic model)
     only_cycles: tuple[int, ...] | None = None   # a model that runs at fewer hours than the shared cycles (GDPS)
-    kind: str = ""                               # "deterministic", "guidance" or "ensemble"; "" = from members
+    kind: str = ""                               # "deterministic", "guidance", "ensemble" or "ours"; "" = from members
     points: tuple[str, ...] | None = None        # only these config points (guidance issued for one site)
     based_on: str | None = None                  # guidance: the model it post-processes (UUHRRR -> HRRR)
 
@@ -42,7 +45,7 @@ class ModelSpec:
 
 
 def kind_of(model: str) -> str:
-    """'deterministic', 'guidance' or 'ensemble' (unknown models, e.g. a scored "GFS raw": by their base model)."""
+    """'deterministic', 'guidance', 'ensemble' or 'ours' (unknown models, e.g. a scored "GFS raw": by their base model)."""
     base = model.split(" ")[0]
     return REGISTRY[base].model_kind if base in REGISTRY else "deterministic"
 
@@ -135,6 +138,9 @@ REGISTRY: dict[str, ModelSpec] = {
     # (UUGFS 18z files exist only ~13 days a month, so 00/06/12z only: asking at 18z mostly logged failures)
     "UUGFS": ModelSpec("UUGFS", lambda i, c: _steps((1, 120, 1), (123, 180, 3)), lag_hours=5.5, kind="guidance",
                        points=("alta",), based_on="GFS", only_cycles=(0, 6, 12)),
+    # OUR forecast (cwx.py): built from the archived runs by scripts/cwx.py, never pulled (not in archive.models)
+    "CWX": ModelSpec("CWX", lambda i, c: _steps((c["cwx"]["step_hours"], c["report"]["deterministic_lead_hours"],
+                                                 c["cwx"]["step_hours"])), lag_hours=0.0, kind="ours"),
 }
 
 

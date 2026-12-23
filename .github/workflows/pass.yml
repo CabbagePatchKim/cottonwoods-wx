@@ -113,6 +113,12 @@ jobs:
         id: soundings
         continue-on-error: true
         run: set -o pipefail; python scripts/archive_soundings.py 2>&1 | tee -a "$LOG"
+      # CWX, our own forecast (owner 2026-12-23; cwx.py): this cycle's run from the archived runs, before Storms so its
+      # tables and scores include it. Skipped by releases that don't have the script yet. Prints nothing from Collins.
+      - name: CWX (our forecast)
+        id: cwx
+        continue-on-error: true
+        run: set -o pipefail; if [ -f scripts/cwx.py ]; then python scripts/cwx.py 2>&1 | tee -a "$LOG"; fi
       - name: Storms
         id: storms
         continue-on-error: true
@@ -143,7 +149,7 @@ jobs:
         if: always() && steps.pull.outcome == 'success'
         run: |
           echo "----- steps: models ${{ steps.models.outcome }}, rederive ${{ steps.rederive.outcome }}, patterns ${{ steps.patterns.outcome }}, obs ${{ steps.obs.outcome }}," \
-               "soundings ${{ steps.soundings.outcome }}, storms ${{ steps.storms.outcome }}," \
+               "soundings ${{ steps.soundings.outcome }}, cwx ${{ steps.cwx.outcome }}, storms ${{ steps.storms.outcome }}," \
                "report ${{ steps.report.outcome }}, feed ${{ steps.feed.outcome }}" >> "$LOG"
 
       - name: Save the archive to the bucket
@@ -155,7 +161,7 @@ jobs:
         run: |
           failed=""
           for s in "models:${{ steps.models.outcome }}" "rederive:${{ steps.rederive.outcome }}" "patterns:${{ steps.patterns.outcome }}" "obs:${{ steps.obs.outcome }}" \
-                   "soundings:${{ steps.soundings.outcome }}" "storms:${{ steps.storms.outcome }}" \
+                   "soundings:${{ steps.soundings.outcome }}" "cwx:${{ steps.cwx.outcome }}" "storms:${{ steps.storms.outcome }}" \
                    "report:${{ steps.report.outcome }}" "feed:${{ steps.feed.outcome }}"; do
             case "$s" in *:failure) failed="$failed ${s%%:*}";; esac
           done

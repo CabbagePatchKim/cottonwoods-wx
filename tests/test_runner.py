@@ -78,3 +78,13 @@ def test_split_streams_groups_models_by_server():
     groups = runner.split_streams(["HRRR", "IFS", "RDPS", "GEFS"])
     assert groups == {"noaa": ["HRRR", "GEFS"], "ecmwf": ["IFS"], "canada": ["RDPS"]}
     assert runner.split_streams(["HRRR"]) == {"noaa": ["HRRR"]}
+
+
+def test_build_jobs_drops_a_model_retired_over_3_days_ago():
+    cfg = load_config()
+    cfg["archive"]["retired"] = {"NAM": "2026-11-03T12:00"}
+    soon = runner.build_jobs(["NAM", "HRRR"], cfg, datetime(2026, 11, 4, 12))     # just retired: its last runs still queued
+    assert {m for m, _ in soon} == {"NAM", "HRRR"}
+    later = runner.build_jobs(["NAM", "HRRR"], cfg, datetime(2026, 12, 21, 21))   # long retired: never fetched again
+    assert {m for m, _ in later} == {"HRRR"}
+    assert runner.build_jobs(["NAM"], cfg, datetime(2026, 12, 21), start="2026-11-02", end="2026-11-04")   # backfills still can

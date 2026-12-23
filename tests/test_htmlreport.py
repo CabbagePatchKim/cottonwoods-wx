@@ -258,7 +258,7 @@ def test_guidance_has_its_own_section_and_never_sets_the_storm_or_the_summary():
     models = storm_models(st, fc, cfg)
     assert {r["model"]: r["kind"] for r in models} == {"HRRR": "deterministic", "UUHRRR": "guidance"}
     rows = htmlreport.resort_rows(models, {}, cfg)
-    assert rows[0][4] == "1"                                         # Alta's summary counts HRRR only
+    assert rows[0][5] == "1"                                         # Alta's summary counts HRRR only
     html = htmlreport.guidance_html(st, fc, models, cfg, "alta", "Alta")
     assert "UUHRRR" in html and "HRRR 11/01 12z" in html and "15:1" in html   # 0.6"/mm = 15.2:1, their ratio
 
@@ -278,8 +278,8 @@ def test_an_ensemble_run_shorter_than_the_storm_is_flagged_and_left_out_of_the_w
     ens = {m["model"]: m for m in trends.ensemble_trends(st, fc, cfg, "alta")}
     assert not ens["RRFSENS"]["runs"][0]["full"] and ens["GEFS"]["runs"][0]["full"]
     row = htmlreport.resort_rows(storm_models(st, fc, cfg), {}, cfg)[0]
-    assert row[6] == "50%"                                   # GEFS 1 of 2 wet; the short RRFS run is left out
-    assert "low" in row[8] and "spread" in row[8]            # rated from the ensemble: one member 0", one wet
+    assert row[7] == "50%"                                   # GEFS 1 of 2 wet; the short RRFS run is left out
+    assert "low" in row[9] and "spread" in row[9]            # rated from the ensemble: one member 0", one wet
     assert "(partial)" in htmlreport.timeline_html([], list(ens.values()), cfg, "Alta")
     assert "Guide" in htmlreport.summary_note(cfg)                  # definitions moved to the Guide page
 

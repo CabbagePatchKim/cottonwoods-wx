@@ -19,7 +19,7 @@ import pandas as pd
 
 from .accum import choose_precip, deaccumulate
 from . import fields as fl
-from .fields import open_grib, parallel_hours
+from .fields import fetch_subset, open_grib, parallel_hours
 from .points import nearest_index
 
 
@@ -81,7 +81,7 @@ def field_files(h, searches: list[str]) -> list:
     paths = []
     for search in searches:
         try:
-            p = h.download(search, verbose=False)
+            p = fetch_subset(h, search)
         except Exception:  # noqa: BLE001
             continue
         if p is not None and Path(p).exists():
@@ -109,7 +109,7 @@ def pull_run(model: str, init: datetime, fxx_list, points: dict[str, dict], save
         if pick is None:
             raise RuntimeError(f"no precip message ending at f{fxx:03d}")
         line, window = pick
-        return window, h.download(re.escape(line), verbose=False), field_files(h, spec["fields"])
+        return window, fetch_subset(h, re.escape(line)), field_files(h, spec["fields"])
 
     def decode(fxx, got):
         (a, b), p_path, f_paths = got
@@ -153,7 +153,7 @@ def pull_ensemble(model: str, init: datetime, fxx_list, points: dict[str, dict],
     if model == "ENS":
         def download(fxx):
             h = Herbie(init, fxx=fxx, verbose=False, **herbie_args(model, init), **kw)
-            return h.download(spec["precip"], verbose=False)   # tp of every member: total since start
+            return fetch_subset(h, spec["precip"])   # tp of every member: total since start
 
         def decode(fxx, path):
             for d in open_grib(path):
@@ -173,7 +173,7 @@ def pull_ensemble(model: str, init: datetime, fxx_list, points: dict[str, dict],
             if pick is None:
                 raise RuntimeError(f"member {m}: no precip message ending at f{fxx:03d}")
             line, window = pick
-            return window, h.download(re.escape(line), verbose=False)
+            return window, fetch_subset(h, re.escape(line))
 
         def decode(item, got):
             (a, b), path = got

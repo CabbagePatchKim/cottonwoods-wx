@@ -119,6 +119,18 @@ Storms, verification, reports
   `release.py`: the approval gate; `github_feed.py` pushes an approved feed to GitHub Pages. `scripts/publish_feed.py` (last step of run_models.bat; `--preview` for any code
   -> data/feed_preview/). `config.DATA_DIR` honors COTTONWOODS_DATA so a production copy shares one data folder.
 
+- CWX, OUR FORECAST (owner 2026-12-23; `cwx.py`, `scripts/cwx.py`, config `cwx`; rolling v0 of docs/LEARNING_PLAN.md):
+  every pass (step "CWX (our forecast)", before Storms) builds model "CWX" for the 6 h cycle from the newest run of
+  each cwx.models run: water x multiplier per model x lead band x canyon x forecast flow (regime run's 700 mb flow),
+  snow x the same multiplier x a snow-ratio scale per 700 mb band (fitted on Alta Collins snow / SNOTEL water), then
+  a weighted blend (1 / corrected block error; families split a vote). Fitted ONLY from storms verified before the run,
+  shrunk toward 1, capped; parameters per run in data/archive/cwx/params_*.json. Kind "ours" (registry): its own
+  first row on the models page, captioned group in the storm table, separate row in the 12 h blocks, CWX column in
+  the HTML summary; never in medians, storm windows or the feed (not in feed.models). Scored like a model. LAPTOP
+  `scripts/cwx.py --replay DATE` rebuilds past cycles (only runs posted / storms verified then) and scores CWX on
+  verified storms against the SAME observed water the models got. NEVER push CWX runs / scores to the bucket before
+  a release with this code is live: older code takes an unknown model as deterministic (kind_of), so CWX would set
+  storm windows and enter medians. A backfill-trained version (season-out, per LEARNING_PLAN) comes later beside it.
 Hand entries: data/manual/ (in git: new_snow.csv daily readings for verify.py) and data/entries/ (NOT in git,
 bucket-synced so the cloud sees them without a release: storm_totals.csv, e.g. Alta Collins storm totals the owner
 reads off the NWS page by eye, and collins_obs.npy/.csv: individual hourly + 12 h board readings, columns

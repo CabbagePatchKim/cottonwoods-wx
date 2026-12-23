@@ -199,6 +199,29 @@ uu:
   ensemble_url: "https://weather.utah.edu/text/ensgefsdslccforecast.html"
   timeout_s: 60
 
+# CWX v0, OUR forecast (owner 2026-12-23; src/cottonwoods/cwx.py, scripts/cwx.py): the newest run of each base model,
+# its water scaled per model x lead band x canyon x forecast flow and its snow by a snow-ratio scale per 700 mb temperature
+# band, then a weighted blend. Every correction is fitted ONLY from storms verified before the run (rolling) and pulled
+# toward "no change" while data is thin. Stored as model "CWX" every pass (6 h steps), scored like a model; shown in the
+# private reports, never in the medians, the storm windows or the feed. A backfill-trained version follows later.
+cwx:
+  models: [GFS, IFS, GDPS, RDPS, HRRR, RRFS]    # base models (UU guidance left out: Alta only, another group's product)
+  families: {GDPS: canada, RDPS: canada, HRRR: noaa_3km, RRFS: noaa_3km}   # share one vote (others: their own)
+  regime_models: [IFS, GFS, GDPS]               # first one present gives every step's 700 mb flow / temperature
+  canyons: {alta: lcc, snowbird: lcc, solitude: bcc, brighton: bcc, solitude_snotel: bcc, brighton_snotel: bcc,
+            park_city: back}
+  step_hours: 6                                 # CWX steps (UTC 00/06/12/18), out to report.deterministic_lead_hours
+  lead_bands_hours: [24, 72, 168]               # water multipliers and weights per band: 0-24 h, 1-3 d, 3-7 d
+  max_input_age_hours: 12                       # a base run older than this at the CWX cycle is left out
+  verified_delay_hours: 12                      # a storm counts for fitting this long after its observed end
+  water_shrink_in: 1.0                          # pseudo-inches of forecast water pulling each multiplier to its parent
+  water_cap: [0.5, 2.5]                         # multiplier limits
+  slr_point: alta                               # snow ratio fitted on Collins totals here (snow / SNOTEL water)
+  slr_min_water_in: 0.2                         # storms with less observed water don't fit the snow ratio
+  slr_shrink_storms: 3                          # pseudo-storms pulling the snow-ratio scale to its parent
+  slr_cap: [0.4, 1.3]                           # snow-ratio scale limits
+  weight_floor_in: 0.05                         # blend weight = 1 / (corrected mean abs block error + this)
+
 # HTML storm report (owner, 2026-10-29; src/cottonwoods/htmlreport.py, probs.py, trends.py): internal only, never
 # the feed. data/reports/storms_latest.html, rebuilt every pass next to the text report.
 probs:                     # UNCALIBRATED shares of members until verified storms test them

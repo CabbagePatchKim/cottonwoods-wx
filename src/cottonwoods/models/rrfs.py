@@ -17,7 +17,7 @@ import numpy as np
 import pandas as pd
 
 from .accum import deaccumulate
-from .fields import NCEP_EXTRA, NCEP_LEVELS, NCEP_SURFACE, open_grib, parallel_hours, point_fields
+from .fields import NCEP_EXTRA, NCEP_LEVELS, NCEP_SURFACE, fetch_subset, open_grib, parallel_hours, point_fields
 from .points import nearest_index
 from .registry import REGISTRY
 
@@ -54,10 +54,10 @@ def pull_run(model: str, init: datetime, fxx_list, points: dict[str, dict], save
         extra = {"member": m} if m is not None else {}
         h_sfc = Herbie(init, model="rrfs", product=sfc, fxx=fxx, verbose=False, **extra, **kw)
         h_prs = Herbie(init, model="rrfs", product=prs, fxx=fxx, verbose=False, **extra, **kw)
-        return {"apcp": h_sfc.download(since_init("APCP", fxx), verbose=False),
-                "asnow": h_sfc.download(since_init("ASNOW", fxx), verbose=False),
-                "fields": [h_sfc.download(NCEP_SURFACE, verbose=False), h_prs.download(NCEP_LEVELS, verbose=False),
-                           h_prs.download(NCEP_EXTRA, verbose=False)]}
+        return {"apcp": fetch_subset(h_sfc, since_init("APCP", fxx)),
+                "asnow": fetch_subset(h_sfc, since_init("ASNOW", fxx)),
+                "fields": [fetch_subset(h_sfc, NCEP_SURFACE), fetch_subset(h_prs, NCEP_LEVELS),
+                           fetch_subset(h_prs, NCEP_EXTRA)]}
 
     totals, fields = {}, {}
 

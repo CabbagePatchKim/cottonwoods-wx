@@ -166,6 +166,9 @@ def resort_rows(models: list[dict], tr: dict[str, list[dict]], cfg: dict) -> lis
         wet = float(np.mean([c["members_wet"] / c["members"] for _, c in ens])) if ens else np.nan   # whole storm only
         es = ensemble_spread(ens)
         changes = [m["change"]["snow_in"] for m in tr.get(p, []) if m["change"]]
+        own = next((_snow(r["points"][p]) for r in models if r.get("kind") == "ours" and r["full"]
+                    and r["points"].get(p)), np.nan)        # CWX, ours (cwx.py): beside the models, not in them
+        ours = '<span class="muted">-</span>' if pd.isna(own) else f"{_bin(own, cfg['verify'])} {own:.1f}\""
         if snow:
             med = float(np.median(snow))
             spread = (max(snow) - min(snow)) / max(med, 1.0)
@@ -173,11 +176,11 @@ def resort_rows(models: list[dict], tr: dict[str, list[dict]], cfg: dict) -> lis
                 conf, why = ensemble_confidence(es, cfg["html"]["confidence"])
             else:
                 conf, why = confidence(spread, wet, cfg["html"]["confidence"]), "models only"
-            cells = [_bin(med, cfg["verify"]), f"{med:.1f}\"", f"{min(snow):.0f}-{max(snow):.0f}\"", str(len(snow)),
+            cells = [_bin(med, cfg["verify"]), f"{med:.1f}\"", ours, f"{min(snow):.0f}-{max(snow):.0f}\"", str(len(snow)),
                      _delta(float(np.median(changes)) if changes else None, steady), _pct(wet), _middle(es),
                      f'<span class="conf-{conf}">{conf}</span> <span class="note">{escape(why)}</span>']
         else:
-            cells = ['<span class="muted">-</span>', "-", "-", "0", "-", _pct(wet), _middle(es), "-"]
+            cells = ['<span class="muted">-</span>', "-", ours, "-", "0", "-", _pct(wet), _middle(es), "-"]
         rows.append([escape(_name(p, cfg))] + cells)
     return rows
 
@@ -189,7 +192,7 @@ def _middle(es: dict | None) -> str:
 
 def summary_note(cfg: dict) -> str:
     """One line under the summary; the full definitions are on the Guide page (guide_html)."""
-    return (f"Median and range: deterministic models covering the whole storm. Ensembles wet: members with "
+    return (f"Median and range: deterministic models covering the whole storm; CWX = ours, not in them. Ensembles wet: members with "
             f"&ge; {cfg['verify']['event_swe_in']:.2f}\" water; middle half: their storm water, 25th-75th percentile. "
             f"Confidence comes from the ensembles: <a href='{GUIDE}'>Guide</a>.")
 
@@ -450,7 +453,7 @@ def storm_html(st, fc: pd.DataFrame, cfg: dict, use=None) -> str:
             f"{escape(str(st.defining_model))} {escape(timefmt.run(st.defining_init))}</p>{notes}")
     if not models:
         return head + "<p>No model reaches this storm yet.</p>"
-    summary = _table(["", "bin", "median", "range", "models", "since last runs", "ensembles wet",
+    summary = _table(["", "bin", "median", "CWX", "range", "models", "since last runs", "ensembles wet",
                       "ens. water middle half", "confidence"],
                      resort_rows(models, tr, cfg))
     return (head + summary
@@ -598,7 +601,7 @@ def guide_example(storms: pd.DataFrame | None, binned: pd.DataFrame | None, cfg:
 GUIDE_TERMS = ("bin", "median", "range", "since last runs", "ensembles wet", "middle half", "confidence", "freezing level",
                "snow level", "chances", "most likely bins", "guidance", "utah snow ensemble", "timeline", "snow starts",
                "peak", "vs runs", "start moved", "last runs", "observed at alta", "noaa alta", "12 h blocks", "rest", "wet/n",
-               "obs so far", "bin score", "check", "false alarm", "season tables", "balloons")
+               "obs so far", "bin score", "check", "false alarm", "season tables", "balloons", "cwx")
 
 
 def guide_html(cfg: dict, now, storms: pd.DataFrame | None = None, binned: pd.DataFrame | None = None) -> str:
@@ -610,7 +613,7 @@ def guide_html(cfg: dict, now, storms: pd.DataFrame | None = None, binned: pd.Da
     and the tests check it."""
     v, sc, tc, cc, rc = cfg["verify"], cfg["storms"], cfg["trends"], cfg["html"]["confidence"], cfg["report"]
     hi, lo, ev, bs = cc["high"], cc["low"], v["event_swe_in"], v["bin_score"]
-    pt, pns = cfg["precip_type"], cfg.get("pns", {})
+    pt, pns, cw = cfg["precip_type"], cfg.get("pns", {}), cfg["cwx"]
     day_end = (v["window_end_utc_hour"] + cfg["local_settings"]["standard_offset_hours"]) % 24   # 12 UTC -> 05 MST
     sections = [
         ("Passes and Log", "the viewer's home page", [
@@ -628,6 +631,14 @@ def guide_html(cfg: dict, now, storms: pd.DataFrame | None = None, binned: pd.Da
             ("Bin", "Your snow bin holding the median: the lowest bin that contains it."),
             ("Median / range / models", "Of the deterministic models whose newest run covers the whole storm; snow "
                                         "regime-adjusted where factors exist."),
+            ("CWX", f"Our own forecast (v0, rolling): the newest run of {', '.join(cw['models'])}, each one's water "
+                    f"scaled by what verified storms showed for that model, lead time (bands to "
+                    f"{', '.join(str(h) for h in cw['lead_bands_hours'])} h), canyon and forecast flow, and its snow by a "
+                    f"snow-ratio scale fitted on Alta's observed snow; then blended, more weight to the models that "
+                    f"erred least (one vote per family). Only storms verified at least {cw['verified_delay_hours']} h "
+                    f"before a run teach it; with few storms it stays close to the plain models (limits "
+                    f"x{cw['water_cap'][0]:g}-x{cw['water_cap'][1]:g} water, x{cw['slr_cap'][0]:g}-x{cw['slr_cap'][1]:g} "
+                    f"snow ratio). Shown with its bin, never in the median or the window; scored like a model."),
             ("Since last runs", f"Median change of each model's snow: its newest run vs the mean of up to "
                                 f"{tc['baseline_runs']} runs before it, all covering the whole storm (one jumpy run "
                                 f"can't swing it alone); under {tc['steady_in']:g}\" = &asymp; steady. The sentence under "
@@ -675,6 +686,8 @@ def guide_html(cfg: dict, now, storms: pd.DataFrame | None = None, binned: pd.Da
         ("Storms text", "every model at every point", [
             ("Model rows", "Each model's newest run: water and snow per point over the window, snow level (first "
                            "&rarr; last wet step), flow and precip modes."),
+            ("CWX row", f"Ours (see Storms: CWX), first and apart from the models, in {cw['step_hours']} h steps; "
+                        "not in the 12 h block median."),
             ("12 h blocks", "The storm cut at about 6 am / 6 pm: snow per block by model and the median; "
                             "\".\" = under 0.05\"; * = run covers part of the block; ensembles as members wet."),
             ("Rest / observed", "Once a storm is under way: each model's snow from now to the end, and what has fallen "
@@ -687,6 +700,7 @@ def guide_html(cfg: dict, now, storms: pd.DataFrame | None = None, binned: pd.Da
                         f"{rc['ensemble_lead_hours']} h; - = not covered."),
             ("* / obs so far", "* = the run started during that day (only its part). obs so far = what has fallen in "
                                "the first day up to now (Collins at Alta, SNOTEL water elsewhere)."),
+            ("CWX", "Ours, the first row: the models corrected and blended (see Storms: CWX)."),
             ("Top line", "Whether every model run due in the last 2 days arrived; a stale model is named.")]),
         ("Verified", "finished storms vs the forecasts", [
             ("Verified when", f"{sc['gap_hours']} h dry at the SNOTEL gauge; the window then covers the observed precip "
@@ -701,6 +715,9 @@ def guide_html(cfg: dict, now, storms: pd.DataFrame | None = None, binned: pd.Da
             ("Every run / 12 h blocks", f"Every run up to {v['score_runs_hours']} h before: average bin score, snow "
                                         f"error (w = water error), and each 12 h block's water error and FA/miss."),
             ("Season tables", "All verified storms by lead time, by forecast regime, and blocks by observed regime."),
+            ("CWX scores", "Scored like any model. Runs before 12/23 were replayed: each built only from the runs and "
+                           "verified storms there were then, but the fixes were chosen after seeing this season, so "
+                           "from 12/23 on is the honest test."),
             ("Freezing level", "Model vs SLC balloons (00z / 12z): average error (+ = model too warm), average miss, "
                                "balloon count; wet = precip observed.")]),
         ("Worked example", "the newest verified storm, start to finish", None),

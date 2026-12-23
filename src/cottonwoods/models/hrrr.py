@@ -10,7 +10,7 @@ from datetime import datetime
 
 import pandas as pd
 
-from .fields import NCEP_EXTRA, NCEP_LEVELS, NCEP_SURFACE, open_grib, parallel_hours, point_fields
+from .fields import NCEP_EXTRA, NCEP_LEVELS, NCEP_SURFACE, fetch_subset, open_grib, parallel_hours, point_fields
 from .points import nearest_index
 
 def pull_run(init: datetime, fxx_list, points: dict[str, dict], save_dir: str | None = None, *,
@@ -30,9 +30,9 @@ def pull_run(init: datetime, fxx_list, points: dict[str, dict], save_dir: str | 
         # Runs in a thread: find the files and byte-range download the messages we need (no decoding here)
         h_sfc = Herbie(init, model="hrrr", product="sfc", fxx=fxx, verbose=False, **kw)
         h_prs = Herbie(init, model="hrrr", product="prs", fxx=fxx, verbose=False, **kw)
-        return {"precip": h_sfc.download(f"APCP:surface:{fxx - 1}-{fxx} hour acc", verbose=False),
-                "fields": [h_sfc.download(NCEP_SURFACE, verbose=False), h_prs.download(NCEP_LEVELS, verbose=False),
-                           h_prs.download(NCEP_EXTRA, verbose=False)]}
+        return {"precip": fetch_subset(h_sfc, f"APCP:surface:{fxx - 1}-{fxx} hour acc"),
+                "fields": [fetch_subset(h_sfc, NCEP_SURFACE), fetch_subset(h_prs, NCEP_LEVELS),
+                           fetch_subset(h_prs, NCEP_EXTRA)]}
 
     rows = []
 

@@ -228,13 +228,14 @@ def test_field_searches_that_find_nothing_are_left_out_not_fatal():
         real.write_bytes(b"GRIB")
 
         class FakeHerbie:   # old Herbie raises for a search with no match; Herbie 2026.10 returns an unwritten path
-            def download(self, search, verbose=False):
+            def download(self, search, overwrite=False, verbose=False):
                 return {"sfc": real, "pl": Path(d, "never_written.grib2")}.get(search) or _raise()
 
         def _raise():
             raise ValueError("no match")
 
-        assert field_files(FakeHerbie(), ["sfc", "pl", "cape"]) == [real]
+        got = field_files(FakeHerbie(), ["sfc", "pl", "cape"])
+        assert len(got) == 1 and got[0].read_bytes() == b"GRIB"     # the surface file, moved to a name of its own
     # ECMWF's grid is named, so a Herbie update can't switch the archive to the 0.1 deg split files
     assert SPECS["IFS"]["herbie"]["resolution"] == SPECS["ENS"]["herbie"]["resolution"] == "0p25"
 
@@ -265,9 +266,11 @@ def test_every_model_has_a_kind_and_the_reports_build_from_deterministic_rows_on
     assert r.kind_of("UUHRRR") == "guidance" and r.kind_of("RRFSENS") == "ensemble" and r.kind_of("GEFS") == "ensemble"
     assert {m for m in r.REGISTRY if r.kind_of(m) == "guidance"} == {"UUHRRR", "UUGFS"}
     assert r.REGISTRY["UUGFS"].based_on == "GFS"
-    assert {m for ms in r.STREAMS.values() for m in ms} == set(r.REGISTRY)       # every model has a download stream
-    fc = pd.DataFrame({"model": ["HRRR", "UUHRRR", "RRFSENS", "GEFS"], "member": [np.nan, np.nan, 1.0, 2.0]})
-    assert r.deterministic(fc)["model"].tolist() == ["HRRR"]
+    pulled = {m for m in r.REGISTRY if r.kind_of(m) != "ours"}                   # CWX is built (cwx.py), not pulled
+    assert {m for ms in r.STREAMS.values() for m in ms} == pulled                # every pulled model has a stream
+    assert r.kind_of("CWX") == "ours" and {m for m in r.REGISTRY if r.kind_of(m) == "ours"} == {"CWX"}
+    fc = pd.DataFrame({"model": ["HRRR", "UUHRRR", "RRFSENS", "GEFS", "CWX"], "member": [np.nan, np.nan, 1.0, 2.0, np.nan]})
+    assert r.deterministic(fc)["model"].tolist() == ["HRRR"]                    # CWX never sets windows or medians
 
 
 def test_guidance_is_pulled_for_alta_only():
@@ -378,3 +381,30 @@ def test_ecmwf_off_hour_runs_use_their_own_product_names():
     assert herbie_args("IFS", datetime(2025, 12, 24, 18))["product"] == "scda"
     assert herbie_args("ENS", datetime(2025, 12, 24, 18))["product"] == "enfo"     # waef = wave ensemble, no tp
     assert herbie_args("NAM", datetime(2025, 12, 24, 6))["product"] == "awphys"
+
+
+def test_two_subsets_with_the_same_herbie_name_each_get_their_own_file():
+    # IFS 2026-12-05 12z f057: Herbie gave the pressure-level and surface subsets the same 2-byte name, so the
+    # second download returned the first's file and the hour was lost (FileNotFoundError on the second read)
+    import tempfile
+    from pathlib import Path
+    from cottonwoods.models.fields import fetch_subset
+
+    class FakeHerbie:          # like Herbie: one subset name for both searches; skips the write unless overwrite
+        def __init__(self, folder):
+            self.path = Path(folder) / "subset_e407c3c3__20261205120000-57h-oper-fc.grib2"
+
+        def download(self, search, overwrite=False, verbose=False):
+            if overwrite or not self.path.exists():
+                self.path.write_text(search)
+            return self.path
+
+        def missing(self, search, overwrite=False, verbose=False):   # a search the file can't match (never written)
+            return Path(self.path.parent) / "never_written.grib2"
+
+    with tempfile.TemporaryDirectory() as d:
+        h = FakeHerbie(d)
+        a, b = fetch_subset(h, "levels"), fetch_subset(h, "surface")
+        assert a != b and a.read_text() == "levels" and b.read_text() == "surface"
+        h.download = h.missing
+        assert not fetch_subset(h, "cape").exists()          # passed through unchanged; field_files skips it

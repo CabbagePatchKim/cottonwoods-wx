@@ -21,7 +21,10 @@ from .units import FT_PER_M, MM_PER_IN
 # Display order: short-range high-res first, then global, then ensembles
 # The kinds never mix (owner, 2026-10-30): guidance rows get this caption wherever they are listed
 GUIDANCE_CAPTION = "    guidance (U of U at Alta Collins only; not in the medians or the storm windows):"
-MODEL_ORDER = ["HRRR", "RRFS", "NAMNEST", "NAM", "RDPS", "GFS", "GDPS", "IFS", "UUHRRR", "UUGFS", "GEFS", "ENS",
+# CWX, our own forecast (cwx.py, owner 2026-12-23): its own row, first; never in the medians or the storm windows
+CWX_CAPTION = ("    CWX = ours: the models below corrected by what verified storms showed, then blended "
+               "(not in the medians or the storm windows):")
+MODEL_ORDER = ["CWX", "HRRR", "RRFS", "NAMNEST", "NAM", "RDPS", "GFS", "GDPS", "IFS", "UUHRRR", "UUGFS", "GEFS", "ENS",
                "RRFSENS"]
 
 
@@ -153,12 +156,16 @@ def staleness(cfg: dict, now, root=None, grace_hours: float = 4.0, lookback_cycl
     A run "should exist" once its posting delay (registry lag_hours) plus grace_hours has passed; the grace
     covers the 3-hour schedule and the pull itself. Checks the last `lookback_cycles` such runs of every model in
     config archive.models, by file name only, so it's instant. An empty list means everything is current.
+    Models the pass no longer fetches (retired over runner.RETIRED_GRACE ago) are not checked.
     """
     from .archive.forecasts import run_path
+    from .archive.runner import RETIRED_GRACE
     from .models.registry import recent_cycles
 
     out = []
     for model in cfg["archive"]["models"]:
+        if retired_by(model, cfg, pd.Timestamp(now).to_pydatetime() - RETIRED_GRACE):
+            continue
         due = recent_cycles(model, cfg, pd.Timestamp(now).to_pydatetime() - pd.Timedelta(hours=grace_hours), lookback_cycles)
         missing = [t for t in due if not run_path(model, t, cfg, root).exists()]
         if not missing:
@@ -313,15 +320,16 @@ def storm_block_lines(st, fc: pd.DataFrame, cfg: dict, now=None, osteps: pd.Data
     # a block the storm fills only part of (its first / last) says how many hours, e.g. "Fri day 6h"
     head = [blocks.label(b[2]) + ("" if (b[1] - b[0]) >= pd.Timedelta(hours=bcfg["block_hours"])
                                   else f" {(b[1] - b[0]) / pd.Timedelta(hours=1):.0f}h") for b in blks]
-    det, guid, ens, full = [], [], [], {p: [[] for _ in blks] for p in cfg["points"]}
+    det, guid, ours, ens, full = [], [], [], [], {p: [[] for _ in blks] for p in cfg["points"]}
     for model, g in sorted(storm_runs(fc, cfg, st.fc_start), key=lambda mg: model_rank(mg[0])):
         if "member" in g.columns and g["member"].notna().any():
             ens.append((model, g["init"].iloc[0], blocks.ensemble_blocks(g[g["point"] == point], blks, wet_mm)))
             continue
-        if kind_of(model) == "guidance":                 # shown apart, never in the medians (owner, 2026-10-30)
+        if kind_of(model) in ("guidance", "ours"):       # shown apart, never in the medians (owner, 2026-10-30)
             gp = g[g["point"] == point]
             if not gp.empty:
-                guid.append((model, g["init"].iloc[0], blocks.run_blocks(gp, blks, snow_col(gp))))
+                (ours if kind_of(model) == "ours" else guid).append(
+                    (model, g["init"].iloc[0], blocks.run_blocks(gp, blks, snow_col(gp))))
             continue
         for p in cfg["points"]:
             gp = g[g["point"] == p]
@@ -341,6 +349,7 @@ def storm_block_lines(st, fc: pd.DataFrame, cfg: dict, now=None, osteps: pd.Data
            "\".\" = under 0.05\" of snow (dry or rain); \"6h\" = the storm fills only 6 h of that block"
            + (f"; rest = snow from now ({timefmt.clock(now, date=False)}) to the end" if going else ""),
            row("model", "run", head) + (f"  {'rest':>6}" if going else "")]
+    out += [row(m, timefmt.cycle(i), [_amount(v, c) for v, c in got]) + tail(m) for m, i, got in ours]   # CWX first
     out += [row(m, timefmt.cycle(i), [_amount(v, c) for v, c in got]) + tail(m) for m, i, got in det]
     out.append(row("median", "", [_amount(*med(full[point][i])) for i in range(len(blks))]))
     if guid:
@@ -446,8 +455,9 @@ def _storm_table(models: list[dict], points: list[str], tail_w: dict[str, int],
                 + "".join(f"  {v:<{tail_w[k]}}" for k, v in tail.items())).rstrip()
 
     out = [" " * 38 + "".join(_short((labels or {}).get(p, p)).rjust(14) for p in points)]
-    # the three kinds never mix (owner, 2026-10-30): models, then guidance (U of U, Alta only), then ensembles
-    for caption, group, names in (("", [r for r in models if r.get("kind", "deterministic") == "deterministic"
+    # the kinds never mix (owner, 2026-10-30): CWX (ours, 2026-12-23), models, guidance (U of U, Alta only), ensembles
+    for caption, group, names in ((CWX_CAPTION, [r for r in models if r.get("kind") == "ours"], ("water", "snow")),
+                                  ("", [r for r in models if r.get("kind", "deterministic") == "deterministic"
                                         and not r["ensemble"]], ("water", "snow")),
                                   (GUIDANCE_CAPTION, [r for r in models if r.get("kind") == "guidance"], ("water", "snow")),
                                   ("", [r for r in models if r["ensemble"]], ("wet/N", "mean"))):

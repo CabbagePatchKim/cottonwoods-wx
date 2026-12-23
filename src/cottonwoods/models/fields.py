@@ -82,6 +82,27 @@ def point_fields(datasets, points: dict[str, dict]) -> dict[str, dict]:
     return out
 
 
+def fetch_subset(h, search: str):
+    """h.download(search) into a file of its own, so open_grib deleting one subset can't take another with it.
+
+    Herbie names a subset subset_<date><fxx><label>__<file>, the label a 2-byte hash of the GRIB messages picked, so
+    two searches of one file can share a name (IFS 2026-12-05 12z f057: the pressure-level and surface subsets both
+    got c3c3). The second download then found the first's file, returned it unread, and its second open_grib failed:
+    FileNotFoundError, one hour missing for good. overwrite=True makes every search write its own messages; the file
+    is moved to a unique name at once. A path Herbie never wrote (a search the file can't match) comes back as is.
+    """
+    import os
+    import uuid
+    from pathlib import Path
+
+    p = h.download(search, overwrite=True, verbose=False)
+    if p is None or not Path(p).exists():
+        return p
+    own = Path(p).with_name(f"{uuid.uuid4().hex[:8]}_{Path(p).name}")
+    os.replace(p, own)
+    return own
+
+
 # --- parallel downloads, serial decoding ---------------------------------------------------------
 # Most of a run's time is waiting on the network (an HRRR hour: ~13 s downloading 19 MB vs ~3 s decoding), so
 # forecast hours are DOWNLOADED in parallel threads. DECODING stays on one thread: ecCodes (the GRIB decoder)

@@ -30,6 +30,14 @@ The answer decides what the correction targets. Do this first.
    Form: multiplier exp(a + b . features), global (model x lead) first, split by flow regime only where the data
    allow (partial pooling, like regimes.factor_for). Capped (e.g. x0.5-x2.5); the raw model always shown beside it.
    First look (2025-26): models driest when their OWN forecast has a shallow moist layer or an unsaturated growth zone.
+   UPSTREAM SIERRA DEPLETION (owner 2026-12-23: storms drawing part of their moisture from an atmospheric river
+   hitting the Sierra seem to get wrung out there more than forecast -> less Cottonwood snow). Predictor from each
+   run's own pattern maps (700 mb u/v/t/rh since v1.13.3, box covers the Sierra): moisture flux at the Sierra crest
+   (~37-40N, 121-119W) vs over the Great Basin (~39-41N, 115-112W), and the AR's path (crossing the high Sierra vs
+   the gaps north of it or the Baja / lower Colorado route around the south; Rutz et al. 2015, inland
+   penetration of ARs). Physical reason to expect a bias: coarse globals (GFS, GDPS, IFS) smooth the Sierra crest
+   lower, rain out less there and send too much moisture on to Utah; HRRR / RRFS (3 km) less so. Test per model.
+   Season 2026-27 to 12/23: SW-flow blocks at Alta ~right (ratio 0.9-1.0) on a few storms: needs the backfill.
 2. TIMING: delay the onset / trim the first blocks when the forecast shows a deep dry gap under the cloud; each
    model's measured trough-timing bias by pattern (shortwave matching) shifts its steps (days 2-5).
 3. BLEND WEIGHTS per model x lead x regime from out-of-sample error after correction, shrunk toward equal weights;

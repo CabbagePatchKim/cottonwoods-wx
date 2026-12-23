@@ -23,7 +23,9 @@ from pathlib import Path
 
 import pandas as pd
 
-from ..models.registry import STREAMS, cycles, cycles_between, recent_cycles
+from ..models.registry import STREAMS, cycles, cycles_between, recent_cycles, retired_by
+
+RETIRED_GRACE = timedelta(days=3)   # a retired model's last runs are queued this long after retirement, then never
 
 MAX_TRIES = 4             # failed attempts before a scheduled pass gives up on a run older than a day
 LOCK_STALE_HOURS = 6      # an older lock is left over from a crash and is ignored
@@ -71,7 +73,9 @@ def build_jobs(models: list[str], cfg: dict, now: datetime, init=None, start=Non
       start/end       every cycle in the range (end defaults to now)
       (default)       the newest cycles that should be posted by now: archive.recent_cycles per model (2 days),
                       or archive.catchup_days for models whose source deletes runs (RDPS/GDPS, ~30 days); sorted
-                      NEWEST FIRST across models, so every model's latest run is saved before any long catch-up
+                      NEWEST FIRST across models, so every model's latest run is saved before any long catch-up.
+                      A model retired over RETIRED_GRACE ago is left out: the cloud pass pulls only recent runs from
+                      the bucket, so its frozen last runs were downloaded again every pass (NAM / NAM Nest, Dec 2026)
     """
     if init is not None:
         t = pd.Timestamp(init).to_pydatetime()
@@ -94,6 +98,8 @@ def build_jobs(models: list[str], cfg: dict, now: datetime, init=None, start=Non
     catchup = cfg["archive"].get("catchup_days") or {}
     jobs = []
     for m in models:
+        if retired_by(m, cfg, now - RETIRED_GRACE):
+            continue
         n = recent or (int(catchup[m] * len(cycles(cfg, m))) if m in catchup else cfg["archive"]["recent_cycles"])
         jobs += [(m, t) for t in recent_cycles(m, cfg, now, n)]
     return sorted(jobs, key=lambda job: job[1], reverse=True)
