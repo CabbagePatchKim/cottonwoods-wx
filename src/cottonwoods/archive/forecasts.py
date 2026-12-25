@@ -19,7 +19,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from .. import modes, profile, regimes, slr, winds
+from .. import ar_path, modes, profile, regimes, slr, winds
 from . import cells as cellblend
 from ..config import ARCHIVE_DIR
 from ..models.registry import REGISTRY, check_cycle, get_puller
@@ -133,12 +133,14 @@ def add_snowfall(df: pd.DataFrame, cfg: dict) -> pd.DataFrame:
 
 def run_points(model: str, cfg: dict) -> dict[str, dict]:
     """Points to extract for this model: the configured points, plus for coarse models the 2x2 block of grid
-    points around the Cottonwoods (config model_cells; older configs: gfs_cells for GFS only)."""
+    points around the Cottonwoods (config model_cells; older configs: gfs_cells for GFS only), plus for the
+    ar_path.models the atmospheric-river path points ("path_oak", ...)."""
     only = REGISTRY[model].points if model in REGISTRY else None       # guidance issued for one site (UU: Alta)
     points = {p: v for p, v in cfg["points"].items() if only is None or p in only}
     cells = cellblend.model_cells(model, cfg)
     if cells:
         points.update(cellblend.cell_points(model, cells))
+    points.update(ar_path.points(model, cfg))          # atmospheric-river path points (ar_path.py), if listed
     return points
 
 

@@ -4,6 +4,9 @@ The Datamart keeps only about the last 30 days, and there is no long public arch
 archived live (scripts/run_models.bat does this every 3 hours). Each file holds ONE field for one forecast hour:
     https://dd.weather.gc.ca/20261026/WXO-DD/model_rdps/10km/00/012/20261026T00Z_MSC_RDPS_AirTemp_IsbL-0700_RLatLon0.09_PT012H.grib2
 RDPS runs 00/06/12/18z to 84 h; GDPS runs only 00/12z, to 240 h. Precip is the total since the run started (mm).
+GEPS (the Canadian ensemble, "CMCE"; owner 2026-12-25): 00/12z, 21 members (control = 0, 20 perturbed) in ONE file per
+forecast hour, global 0.5 deg, precip only (like GEFS / ENS), ~5-6 MB a file, posted ~5 h after init:
+    .../20261224/WXO-DD/ensemble/geps/grib2/raw/00/024/CMC_geps-raw_APCP_SFC_0_latlon0p5x0p5_2026122400_P024_allmbrs.grib2
 Docs: https://eccc-msc.github.io/open-data/msc-data/readme_en/
 """
 from __future__ import annotations
@@ -35,14 +38,17 @@ def _url(model: str, init: datetime, fxx: int, field: str) -> str:
     return f"{BASE}/{init:%Y%m%d}/WXO-DD/{folder}/{init:%H}/{fxx:03d}/{name}"
 
 
-def _fields() -> dict[str, str]:
+def _fields(model: str = "RDPS") -> dict[str, str]:
     """Our column name -> Datamart field name. One file each, so the list is kept lean: humidity only from 750 mb up
-    and height only at 500 mb (profile.level_heights fills the rest from temperatures)."""
+    and height only at 500 mb (profile.level_heights fills the rest from temperatures). GDPS also gets humidity at
+    850 / 800 mb and wind at 850 mb (2026-12-25: the atmospheric-river path IVT, ar_path.py); RDPS doesn't (this
+    server is the slow one, and the path points are the globals')."""
+    full = model == "GDPS"
     out = {"precip": "Precip-Accum_Sfc", "psfc_hpa": "Pressure_Sfc", "t2m_k": "AirTemp_AGL-2m",
            "td2m_k": "DewPoint_AGL-2m", "cape_jkg": "CAPE_Sfc", "z_500_m": "GeopotentialHeight_IsbL-0500"}
     out.update({f"t_{lev}_k": f"AirTemp_IsbL-{lev:04d}" for lev in fl.LEVELS_HPA})
-    out.update({f"rh_{lev}": f"RelativeHumidity_IsbL-{lev:04d}" for lev in fl.LEVELS_HPA if lev <= 750})
-    for lev in fl.WIND_LEVELS:
+    out.update({f"rh_{lev}": f"RelativeHumidity_IsbL-{lev:04d}" for lev in fl.LEVELS_HPA if full or lev <= 750})
+    for lev in (fl.WIND_LEVELS if full else [w for w in fl.WIND_LEVELS if w != 850]):
         out[f"u_{lev}_ms"], out[f"v_{lev}_ms"] = f"WindU_IsbL-{lev:04d}", f"WindV_IsbL-{lev:04d}"
     return out
 
@@ -112,7 +118,7 @@ def pull_run(model: str, init: datetime, fxx_list, points: dict[str, dict], save
     """All forecast hours of one RDPS or GDPS run, in the same row format as the HRRR/GFS pullers.
     workers: parallel downloads (config archive.download_workers.canada)."""
     fxx_list = [int(f) for f in fxx_list]
-    fields = _fields()
+    fields = _fields(model)
     session = requests.Session()
     # Check one file first: if the run isn't posted, stop before firing hundreds of requests.
     _read_points(model, init, fxx_list[-1], fields["precip"], {}, session)
@@ -157,4 +163,84 @@ def pull_run(model: str, init: datetime, fxx_list, points: dict[str, dict], save
                     row[col] = v * SCALE.get(col, 1.0)
                     row["grid_dist_km"] = dist
             rows.append(row)
+    return pd.DataFrame(rows)
+
+
+def _geps_url(init: datetime, fxx: int) -> str:
+    return (f"{BASE}/{init:%Y%m%d}/WXO-DD/ensemble/geps/grib2/raw/{init:%H}/{fxx:03d}/"
+            f"CMC_geps-raw_APCP_SFC_0_latlon0p5x0p5_{init:%Y%m%d%H}_P{fxx:03d}_allmbrs.grib2")
+
+
+def _messages(content: bytes) -> list[bytes]:
+    """Split a file of GRIB2 messages in memory: each starts with b"GRIB", its total length in octets 9-16."""
+    out, i = [], 0
+    while (i := content.find(b"GRIB", i)) >= 0 and i + 16 <= len(content):
+        n = int.from_bytes(content[i + 8:i + 16], "big")
+        out.append(content[i:i + n])
+        i += n
+    return out
+
+
+def _decode_members(content: bytes, points: dict[str, dict]) -> dict[int, dict]:
+    """{member: {point: (value, dist_km)}} from a file holding every member of one field (GEPS), each member one
+    GRIB message (key perturbationNumber). Main thread only, like _decode_points."""
+    import eccodes
+
+    out: dict[int, dict] = {}
+    for msg in _messages(content):
+        gid = eccodes.codes_new_from_message(msg)
+        try:
+            m = int(eccodes.codes_get(gid, "perturbationNumber"))
+        finally:
+            eccodes.codes_release(gid)
+        out[m] = _decode_points(msg, points)
+    return out
+
+
+def pull_geps(init: datetime, fxx_list, points: dict[str, dict], save_dir: str | None = None, *,
+              workers: int) -> pd.DataFrame:
+    """One GEPS run, precip only: one row per point x member x step (column `member`), like GEFS / ENS."""
+    fxx_list = [int(f) for f in fxx_list]
+    session = requests.Session()
+
+    def get(fxx):
+        r = session.get(_geps_url(init, fxx), timeout=TIMEOUT)
+        if r.status_code == 404:
+            raise NotPosted(f"GEPS {init:%Y-%m-%d %H}z f{fxx:03d}")
+        r.raise_for_status()
+        return r.content
+
+    get(fxx_list[-1])                       # not posted yet (or gone): stop before the other downloads
+    acc: dict[tuple[str, int], list] = {}
+    dist: dict[str, float] = {}
+    failed = []
+
+    def safe(fxx):
+        try:
+            return fxx, get(fxx)
+        except Exception as e:  # noqa: BLE001  (a missing hour leaves a gap, filled a pass or two later)
+            failed.append((fxx, repr(e)))
+            return fxx, None
+
+    with ThreadPoolExecutor(workers) as pool:
+        for i in range(0, len(fxx_list), BATCH // 4):          # ~6 MB files: 10 in memory at once
+            for fxx, content in pool.map(safe, fxx_list[i:i + BATCH // 4]):
+                if content is None:
+                    continue
+                try:
+                    for m, vals in _decode_members(content, points).items():
+                        for name, (v, d) in vals.items():
+                            dist[name] = d
+                            acc.setdefault((name, m), []).append((0, fxx, v))
+                except Exception as e:  # noqa: BLE001
+                    failed.append((fxx, repr(e)))
+    if failed:
+        print(f"[geps] {len(failed)} of {len(fxx_list)} files failed for init {init}: {failed[:2]}")
+    t0 = pd.Timestamp(init)
+    rows = []
+    for (name, m), recs in acc.items():
+        for s, e, amt in deaccumulate(sorted(recs, key=lambda r: r[1])):
+            rows.append({"model": "GEPS", "init": t0, "member": m, "lead_hr": e,
+                         "valid_start": t0 + pd.Timedelta(hours=s), "valid_end": t0 + pd.Timedelta(hours=e),
+                         "point": name, "grid_dist_km": dist.get(name), "qpf_mm": amt, "source": "msc"})
     return pd.DataFrame(rows)

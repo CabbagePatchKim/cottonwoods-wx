@@ -3,15 +3,13 @@
 Shown at the start of every Claude Code session by the SessionStart hook (scripts/collins_due.py). Update it as
 steps finish; keep it short.
 
-## IN WORKING COPY, NOT COMMITTED (owner 2026-12-23 "dont commit yet"): (1) NAM / NAM Nest no longer re-downloaded
-## (runner.build_jobs skips a model retired > 3 days; staleness too); (2) Herbie subset-name clash fix
-## (fields.fetch_subset; lost IFS 12/05 12z f057 for good); (3) CWX v0, our own forecast (cwx.py; CLAUDE.md
-## "CWX, OUR FORECAST"), replayed 10/27-12/23 locally: Alta 0-24 h bin score +0.73 (best: GFS +0.63), avg miss 2.0"
-## (GFS 2.3, IFS 3.9), 3-7 d -0.92 (globals -1.5 to -2.1). Fixes were chosen after seeing this season: from 12/23 on
-## is the honest test. RELEASE NOTE: after the release is live, pull, rerun `scripts/cwx.py --replay 2026-10-27`,
-## push --only the CWX runs + storm/block scores in a quiet window; never before (old code treats CWX as deterministic).
-## NEXT: dry-day backfill (below), then the backfill-trained CWX beside the rolling one. Sierra AR depletion idea
-## (owner 12/23) recorded in docs/LEARNING_PLAN.md layer 1.
+## STATUS 2026-12-25: v1.13.5 LIVE (12/23: CWX, NAM no longer pulled, Herbie subset fix); CWX season history in the
+## bucket. BUILT FOR v2.0.0 (owner 12/25 "lets do the plan as laid out"): CWXE (our ensemble), GEPS pull, AR path
+## points + path balloons (CLAUDE.md "CWXE" / "GEPS" / "AR PATH"). Release before the 12/29-31 storm (its watch note:
+## data/reports/watch_2026123018.md), then replay + push only CWXE runs / scores. NOT pushed before that release (old
+## code takes CWXE / GEPS for deterministic models). Owner 12/25 asks for PLOTS (plumes of CWXE members + mean for
+## water and snow, freezing level with spread, snow ratio, 6 h snow rates): next after this release, own design.
+## THEN: dry-day backfill, backfill-trained CWX; lake-effect and Sierra AR predictors on it (LEARNING_PLAN layer 1).
 
 ## LEARNING MODEL PLAN (owner 2026-11-19): docs/LEARNING_PLAN.md (step 6 design; v0 + switches; GFS dryness check first)
 

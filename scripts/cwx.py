@@ -1,4 +1,4 @@
-"""CWX, our own forecast (src/cottonwoods/cwx.py): build this cycle's run from the archived model runs.
+"""CWX, our own forecast (src/cottonwoods/cwx.py), and CWXE, our ensemble (cwxe.py): this cycle's runs.
 
     python scripts/cwx.py                       # a pass: this cycle's run (newest runs, storms verified so far)
     python scripts/cwx.py --replay 2026-10-27   # LAPTOP: rebuild every cycle since then as it would have been made
@@ -9,7 +9,8 @@ A pass runs it after the models are archived and before Storms, so the storm tab
 Corrections are fitted from storms verified before each run only; they are saved per run in data/archive/cwx/
 (private). Nothing is printed that comes from Collins (the pass log is public).
 
-DON'T push replayed CWX runs or scores to the bucket before a release that knows CWX is live: older code takes an
+CWXE is built right after CWX from the newest GEFS / ENS / GEPS / RRFS-ensemble runs (its snow uses the CWX run's
+snow per inch of water). DON'T push replayed CWX / CWXE runs or scores to the bucket before a release that knows CWX is live: older code takes an
 unknown model for a deterministic one (registry.kind_of), so CWX would set storm windows and enter the medians.
 """
 import argparse
@@ -19,7 +20,7 @@ from datetime import datetime, timezone
 
 import pandas as pd
 
-from cottonwoods import cwx, storms
+from cottonwoods import cwx, cwxe, storms
 from cottonwoods.archive.forecasts import load_forecasts, run_path
 from cottonwoods.archive.io import write_df
 from cottonwoods.archive.obs import load_rap, load_snotel, load_soundings
@@ -48,43 +49,60 @@ def keep(df: pd.DataFrame) -> pd.DataFrame:
     return df[df["point"].isin(cfg["points"])][[x for x in cols if x in df.columns]] if not df.empty else df
 
 
-def make(fc: pd.DataFrame, cycle, available=None, quiet=False) -> int:
+ENS_MODELS = list(c["ensemble"]["parents"])
+
+
+def make(fc: pd.DataFrame, fe: pd.DataFrame, cycle, available=None, quiet=False) -> tuple[int, int]:
+    """Build and save this cycle's CWX run, then CWXE from it: (CWX made, CWXE made)."""
     p = cwx.fit(table, blocks, binned, cfg, available or now)
     run = cwx.build(fc, p, cfg, cycle, available)
     if run.empty:
         if not quiet:
             print(f"[cwx] no base model run for {cycle:%Y-%m-%d %H}z")
-        return 0
+        return 0, 0
     write_df(run, run_path(cwx.MODEL, cycle, cfg))
+    pe = cwxe.fit(table, scores, p, cfg, available or now)
+    ens = cwxe.build(fc, fe, p, pe, run, cfg, cycle, available)
+    if not ens.empty:
+        write_df(ens, run_path(cwxe.MODEL, cycle, cfg))
     params_dir.mkdir(parents=True, exist_ok=True)
-    (params_dir / f"params_{cycle:%Y%m%d%H}.json").write_text(json.dumps(p, indent=1), encoding="utf-8")
+    (params_dir / f"params_{cycle:%Y%m%d%H}.json").write_text(json.dumps({**p, "ensemble": pe}, indent=1),
+                                                             encoding="utf-8")
     if not quiet:
         print(f"[cwx] CWX {cycle:%Y-%m-%d %H}z from {run['cwx_inputs'].iloc[0]}; corrections from "
               f"{len(p['storms'])} verified storms ({len(p['water'])} water multipliers)")
-    return 1
+        print(f"[cwx] CWXE {cycle:%Y-%m-%d %H}z: " + (f"{ens['member'].nunique()} members from "
+              f"{ens['cwx_inputs'].iloc[0]} ({len(pe['water'])} own ensemble multipliers)" if not ens.empty
+              else "no ensemble run"))
+    return 1, int(not ens.empty)
 
 
 if not args.replay:
     fc = keep(load_forecasts(cfg, models=c["models"], start=now - pd.Timedelta(days=2)))
     if fc.empty:
         sys.exit("[cwx] no archived runs in the last 2 days")
-    make(fc, now.floor(step))
+    fe = keep(load_forecasts(cfg, models=ENS_MODELS, start=now - pd.Timedelta(days=2)))
+    make(fc, fe, now.floor(step))
     sys.exit(0)
 
 start = pd.Timestamp(args.replay).floor(step)
 fc = pd.concat([keep(load_forecasts(cfg, models=[m], start=start - pd.Timedelta(days=1))) for m in c["models"]],
                ignore_index=True)
+fe = pd.concat([keep(load_forecasts(cfg, models=[m], start=start - pd.Timedelta(days=2))) for m in ENS_MODELS],
+               ignore_index=True)
 cycles = pd.date_range(start, now.floor(step), freq=step)
-made = 0
+made = [0, 0]
 for i, cyc in enumerate(cycles):
     # the last pass of a cycle runs ~5 h 50 min after it (Worker: :50 after 02/05/.../23Z), never after now
-    made += make(fc, cyc, min(cyc + step - pd.Timedelta(minutes=10), now), quiet=True)
+    a, b = make(fc, fe, cyc, min(cyc + step - pd.Timedelta(minutes=10), now), quiet=True)
+    made[0], made[1] = made[0] + a, made[1] + b
     if i % 40 == 0:
         print(f"[cwx] replay {cyc:%Y-%m-%d %H}z ({i + 1}/{len(cycles)})", flush=True)
-print(f"[cwx] replayed {made} runs {cycles[0]:%Y-%m-%d %H}z - {cycles[-1]:%Y-%m-%d %H}z")
+print(f"[cwx] replayed {made[0]} CWX and {made[1]} CWXE runs {cycles[0]:%Y-%m-%d %H}z - {cycles[-1]:%Y-%m-%d %H}z")
 
 # Score CWX on the storms already verified (new storms score every run, CWX included, in scripts/storms.py)
 cx = load_forecasts(cfg, models=[cwx.MODEL], start=start)
+cxe = load_forecasts(cfg, models=[cwxe.MODEL], start=start)
 v = table[(table["status"] == "verified") & (pd.to_datetime(table["final_start"]) >= start)]
 obs = load_snotel(start=start - pd.Timedelta(days=5))
 psteps = storms.point_steps(obs, cfg)
@@ -95,6 +113,8 @@ regime_runs = load_forecasts(cfg, start=start - pd.Timedelta(days=8))
 new_s, new_b = [], []
 for _, st in v.iterrows():
     new_s.append(storms.score_storm(st, cx, psteps, cfg))
+    if not cxe.empty:
+        new_s.append(storms.score_storm(st, cxe, psteps, cfg))
     model, init = storms.regime_run(st)
     ref = regime_runs[(regime_runs["model"] == model) & (regime_runs["init"] == init)]
     b = storms.score_blocks(st, pd.concat([cx, ref], ignore_index=True), psteps, cfg, rap, summ)
@@ -115,7 +135,8 @@ for new, old, keys in ((new_s, scores, ["storm_id", "point"]), (new_b, blocks, [
         lambda k: was.get(k, float("nan")))
     new["obs_water_in"] = got.fillna(new["obs_water_in"]).to_numpy()
     new["obs_event"] = new["obs_water_in"] >= thr
-cwx.model_rows(new_s, scores, cwx.MODEL).to_csv(ARCHIVE_DIR / "storm_scores.csv", index=False)
+cwx.model_rows(new_s, cwx.model_rows(new_s, scores, cwx.MODEL), cwxe.MODEL).to_csv(ARCHIVE_DIR / "storm_scores.csv",
+                                                                                     index=False)
 cwx.model_rows(new_b, blocks, cwx.MODEL).to_csv(ARCHIVE_DIR / "block_scores.csv", index=False)
-print(f"[cwx] scored CWX on {len(v)} verified storms: {len(new_s)} storm rows, {len(new_b)} block rows "
+print(f"[cwx] scored CWX + CWXE on {len(v)} verified storms: {len(new_s)} storm rows, {len(new_b)} CWX block rows "
       "(bin scores follow on the next scripts/storms.py run)")

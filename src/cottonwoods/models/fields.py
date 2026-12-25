@@ -25,7 +25,7 @@ warnings.filterwarnings("ignore", message="This pattern is interpreted as a regu
 from .points import nearest_index
 
 LEVELS_HPA = (850, 800, 750, 700, 650, 600, 550, 500)
-WIND_LEVELS = (700, 500)
+WIND_LEVELS = (850, 700, 500)   # 850 from 2026-12-25 (ar_path.py IVT); below the ground at the Wasatch
 _lv = "|".join(str(lev) for lev in LEVELS_HPA)
 _wl = "|".join(str(lev) for lev in WIND_LEVELS)
 

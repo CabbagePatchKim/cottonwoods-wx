@@ -263,6 +263,9 @@ Each published version puts its own copy of this manual here, so this list is cu
 - **v1.13.5:** no fields added, removed or renamed. A rare download clash that could leave one forecast hour of a
   run missing for good (an ECMWF run on 12/05 lost its 57 h step) is fixed, so such a gap no longer appears. The
   rest is behind the scenes (our own experimental forecast in the private reports, never in the feed).
+- **v2.0.0:** no changes to the feed. Behind the scenes: the Canadian ensemble and our own experimental ensemble are
+  archived and shown in the private reports (not in the feed), and some models also store points between the
+  California coast and Salt Lake City for a study of atmospheric rivers.
 
 ## 10. Credits and licences
 

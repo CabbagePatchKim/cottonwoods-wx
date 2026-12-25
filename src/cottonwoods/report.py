@@ -24,8 +24,8 @@ GUIDANCE_CAPTION = "    guidance (U of U at Alta Collins only; not in the median
 # CWX, our own forecast (cwx.py, owner 2026-12-23): its own row, first; never in the medians or the storm windows
 CWX_CAPTION = ("    CWX = ours: the models below corrected by what verified storms showed, then blended "
                "(not in the medians or the storm windows):")
-MODEL_ORDER = ["CWX", "HRRR", "RRFS", "NAMNEST", "NAM", "RDPS", "GFS", "GDPS", "IFS", "UUHRRR", "UUGFS", "GEFS", "ENS",
-               "RRFSENS"]
+MODEL_ORDER = ["CWX", "HRRR", "RRFS", "NAMNEST", "NAM", "RDPS", "GFS", "GDPS", "IFS", "UUHRRR", "UUGFS", "CWXE", "GEFS",
+               "ENS", "GEPS", "RRFSENS"]
 
 
 def _aligned(tables: list[pd.DataFrame]) -> list[str]:
@@ -456,7 +456,8 @@ def _storm_table(models: list[dict], points: list[str], tail_w: dict[str, int],
 
     out = [" " * 38 + "".join(_short((labels or {}).get(p, p)).rjust(14) for p in points)]
     # the kinds never mix (owner, 2026-10-30): CWX (ours, 2026-12-23), models, guidance (U of U, Alta only), ensembles
-    for caption, group, names in ((CWX_CAPTION, [r for r in models if r.get("kind") == "ours"], ("water", "snow")),
+    for caption, group, names in ((CWX_CAPTION, [r for r in models if r.get("kind") == "ours" and not r["ensemble"]],
+                                   ("water", "snow")),
                                   ("", [r for r in models if r.get("kind", "deterministic") == "deterministic"
                                         and not r["ensemble"]], ("water", "snow")),
                                   (GUIDANCE_CAPTION, [r for r in models if r.get("kind") == "guidance"], ("water", "snow")),

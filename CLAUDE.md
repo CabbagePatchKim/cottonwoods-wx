@@ -131,6 +131,19 @@ Storms, verification, reports
   verified storms against the SAME observed water the models got. NEVER push CWX runs / scores to the bucket before
   a release with this code is live: older code takes an unknown model as deterministic (kind_of), so CWX would set
   storm windows and enter medians. A backfill-trained version (season-out, per LEARNING_PLAN) comes later beside it.
+- CWXE, OUR ENSEMBLE (owner 2026-12-25; `cwxe.py`, built by `scripts/cwx.py` right after CWX, config cwx.ensemble):
+  cwx.ensemble.per_family WHOLE members drawn from each of GEFS / ENS / GEPS / RRFSENS (one vote each), water x the
+  ensemble's own multiplier (fitted from storm_scores member means; parent's CWX multiplier until it has storms),
+  snow = water x the CWX run's snow per mm in that 12 h block. 12 h blocks ending 00/12 UTC to 240 h. Kind "ours" WITH
+  members: the ensemble rows (first), never the raw-ensemble confidence or the CWX row; not in the feed. Spread is
+  the raw ensembles' (uncalibrated: LEARNING_PLAN layer 7).
+- GEPS, the Canadian ensemble "CMCE" (2026-12-25; canada.pull_geps): 21 members in one Datamart file per hour, 6 h
+  steps to 240 h, 00/12z, precip only (probs.families GEPS -> GDPS). Datamart ~30 days only: no history before v2.0.0.
+- AR PATH (2026-12-24/25; `ar_path.py`, config ar_path, LAPTOP `scripts/ar_path.py START END`): GFS / IFS / GDPS runs
+  also store 6 points coast -> SLC ("path_oak" ... "path_slc"; reports and scores skip them, like cells); the Oakland /
+  Reno / Elko balloons go to obs/sounding_path (Salt Lake's stay in obs/sounding). IVT over 850-500 mb, the same way
+  for models and balloons. fields.WIND_LEVELS now 850/700/500 (all models); GDPS also gets rh 850/800 (RDPS doesn't:
+  the slow server).
 Hand entries: data/manual/ (in git: new_snow.csv daily readings for verify.py) and data/entries/ (NOT in git,
 bucket-synced so the cloud sees them without a release: storm_totals.csv, e.g. Alta Collins storm totals the owner
 reads off the NWS page by eye, and collins_obs.npy/.csv: individual hourly + 12 h board readings, columns

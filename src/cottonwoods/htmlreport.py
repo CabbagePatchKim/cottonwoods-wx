@@ -162,11 +162,12 @@ def resort_rows(models: list[dict], tr: dict[str, list[dict]], cfg: dict) -> lis
         snow = [_snow(r["points"][p]) for r in models
                 if r.get("kind") == "deterministic" and not r["ensemble"] and r["full"] and r["points"].get(p)]
         snow = [x for x in snow if pd.notna(x)]
-        ens = [(r["model"], r["points"][p]) for r in models if r["ensemble"] and r["full"] and r["points"].get(p)]
+        ens = [(r["model"], r["points"][p]) for r in models if r["ensemble"] and r.get("kind") != "ours" and r["full"]
+               and r["points"].get(p)]                 # the raw ensembles (CWXE, ours, is not one of them)
         wet = float(np.mean([c["members_wet"] / c["members"] for _, c in ens])) if ens else np.nan   # whole storm only
         es = ensemble_spread(ens)
         changes = [m["change"]["snow_in"] for m in tr.get(p, []) if m["change"]]
-        own = next((_snow(r["points"][p]) for r in models if r.get("kind") == "ours" and r["full"]
+        own = next((_snow(r["points"][p]) for r in models if r.get("kind") == "ours" and not r["ensemble"] and r["full"]
                     and r["points"].get(p)), np.nan)        # CWX, ours (cwx.py): beside the models, not in them
         ours = '<span class="muted">-</span>' if pd.isna(own) else f"{_bin(own, cfg['verify'])} {own:.1f}\""
         if snow:
@@ -601,7 +602,7 @@ def guide_example(storms: pd.DataFrame | None, binned: pd.DataFrame | None, cfg:
 GUIDE_TERMS = ("bin", "median", "range", "since last runs", "ensembles wet", "middle half", "confidence", "freezing level",
                "snow level", "chances", "most likely bins", "guidance", "utah snow ensemble", "timeline", "snow starts",
                "peak", "vs runs", "start moved", "last runs", "observed at alta", "noaa alta", "12 h blocks", "rest", "wet/n",
-               "obs so far", "bin score", "check", "false alarm", "season tables", "balloons", "cwx")
+               "obs so far", "bin score", "check", "false alarm", "season tables", "balloons", "cwx", "cwxe", "geps")
 
 
 def guide_html(cfg: dict, now, storms: pd.DataFrame | None = None, binned: pd.DataFrame | None = None) -> str:
@@ -612,6 +613,7 @@ def guide_html(cfg: dict, now, storms: pd.DataFrame | None = None, binned: pd.Da
     KEEP IT IN STEP (owner 2026-11-28): a change to what any page shows updates this in the same commit; GUIDE_TERMS
     and the tests check it."""
     v, sc, tc, cc, rc = cfg["verify"], cfg["storms"], cfg["trends"], cfg["html"]["confidence"], cfg["report"]
+    ce = cfg["cwx"]["ensemble"]
     hi, lo, ev, bs = cc["high"], cc["low"], v["event_swe_in"], v["bin_score"]
     pt, pns, cw = cfg["precip_type"], cfg.get("pns", {}), cfg["cwx"]
     day_end = (v["window_end_utc_hour"] + cfg["local_settings"]["standard_offset_hours"]) % 24   # 12 UTC -> 05 MST
@@ -639,6 +641,15 @@ def guide_html(cfg: dict, now, storms: pd.DataFrame | None = None, binned: pd.Da
                     f"before a run teach it; with few storms it stays close to the plain models (limits "
                     f"x{cw['water_cap'][0]:g}-x{cw['water_cap'][1]:g} water, x{cw['slr_cap'][0]:g}-x{cw['slr_cap'][1]:g} "
                     f"snow ratio). Shown with its bin, never in the median or the window; scored like a model."),
+            ("CWXE", f"Our ensemble (v0): {ce['per_family']} whole members from each of "
+                     f"{', '.join(ce['parents'])} (one vote each, whatever its size; the RRFS ensemble only to its "
+                     f"60 h), each member's water corrected like CWX (its own multiplier from verified storms, else "
+                     f"its parent model's: {', '.join(f'{k} from {v}' for k, v in ce['parents'].items())}) and its "
+                     f"snow = that water x the CWX run's snow per inch of water, in 12 h blocks. Amounts corrected, "
+                     f"spread not yet: as narrow as the raw ensembles until enough storms calibrate it. Shown first "
+                     f"of the ensembles, never in their confidence; scored like an ensemble."),
+            ("GEPS", "The Canadian ensemble (CMCE): 21 members, 00 / 12z, precip only (snow from GDPS's ratio, like "
+                     "GEFS from GFS and ENS from IFS)."),
             ("Since last runs", f"Median change of each model's snow: its newest run vs the mean of up to "
                                 f"{tc['baseline_runs']} runs before it, all covering the whole storm (one jumpy run "
                                 f"can't swing it alone); under {tc['steady_in']:g}\" = &asymp; steady. The sentence under "
@@ -701,6 +712,7 @@ def guide_html(cfg: dict, now, storms: pd.DataFrame | None = None, binned: pd.Da
             ("* / obs so far", "* = the run started during that day (only its part). obs so far = what has fallen in "
                                "the first day up to now (Collins at Alta, SNOTEL water elsewhere)."),
             ("CWX", "Ours, the first row: the models corrected and blended (see Storms: CWX)."),
+            ("CWXE", "Ours, the first ensemble row: the ensembles' members corrected (see Storms: CWXE)."),
             ("Top line", "Whether every model run due in the last 2 days arrived; a stale model is named.")]),
         ("Verified", "finished storms vs the forecasts", [
             ("Verified when", f"{sc['gap_hours']} h dry at the SNOTEL gauge; the window then covers the observed precip "

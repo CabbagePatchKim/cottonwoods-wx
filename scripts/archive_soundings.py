@@ -1,4 +1,5 @@
-"""Archive weather-balloon soundings (Salt Lake City, KSLC) into data/archive/obs/sounding.
+"""Archive weather-balloon soundings (Salt Lake City, KSLC) into data/archive/obs/sounding, and the
+atmospheric-river path balloons (config ar_path: Oakland, Reno, Elko) into data/archive/obs/sounding_path.
 
 Scheduled twice a day, after the 00z and 12z launches (Windows Task Scheduler task "Cottonwoods soundings",
 8 am and 8 pm local). Each run re-fetches the last 3 days, so a missed run or a late sounding is caught next time.
@@ -13,7 +14,7 @@ from datetime import datetime, timedelta, timezone
 
 import pandas as pd
 
-from cottonwoods.archive.obs import archive_soundings, load_soundings
+from cottonwoods.archive.obs import archive_path_soundings, archive_soundings, load_soundings
 from cottonwoods.config import ensure_dirs, load_config
 from cottonwoods.obs.sounding import summarize
 
@@ -41,6 +42,12 @@ for begin, end in spans:
     try:
         n = archive_soundings(cfg, begin.isoformat(), end.isoformat())
         print(f"[sounding] {begin:%Y-%m-%d}..{end:%Y-%m-%d}: store now holds {n:,} rows in touched months")
+        if cfg.get("ar_path"):      # Oakland / Reno / Elko for the atmospheric-river path (ar_path.py)
+            try:                    # never fails the Salt Lake soundings
+                k = archive_path_soundings(cfg, begin.isoformat(), end.isoformat())
+                print(f"[sounding] path balloons {begin:%Y-%m-%d}..{end:%Y-%m-%d}: {k:,} rows in touched months")
+            except Exception as e:  # noqa: BLE001
+                print(f"[sounding] path balloons {begin:%Y-%m-%d}..{end:%Y-%m-%d} FAILED: {e}")
     except Exception as e:  # noqa: BLE001  (one bad month must not stop a long backfill)
         fails += 1
         print(f"[sounding] {begin:%Y-%m-%d}..{end:%Y-%m-%d} FAILED: {e}")

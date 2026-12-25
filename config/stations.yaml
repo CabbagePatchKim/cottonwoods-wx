@@ -127,6 +127,20 @@ ghcn:
 soundings:
   slc:            {name: "Salt Lake City", station: "KSLC", wmo: 72572, elev_ft: 4226}
 
+# Atmospheric-river PATH (owner 2026-12-24; ar_path.py, docs/LEARNING_PLAN.md layer 1): these models also store
+# these points in every run (stored as "path_<key>"; the reports and scores skip them), and the balloons named here
+# are archived in obs/sounding_path (Salt Lake's stay in obs/sounding). IVT over layer_hpa, forecast vs observed.
+ar_path:
+  models: [GFS, IFS, GDPS]
+  layer_hpa: [850, 500]
+  points:
+    oak:    {lat: 37.73, lon: -122.21, balloon: KOAK}   # Oakland: the coast, where the AR lands
+    sierra: {lat: 39.00, lon: -120.30}                  # Sierra crest west of Tahoe (no balloon)
+    rev:    {lat: 39.57, lon: -119.80, balloon: KREV}   # Reno: what made it over the Sierra
+    lkn:    {lat: 40.86, lon: -115.74, balloon: KLKN}   # Elko: across the Great Basin
+    wutah:  {lat: 40.50, lon: -113.00}                  # west Utah desert (no balloon)
+    slc:    {lat: 40.77, lon: -111.95, balloon: KSLC}   # Salt Lake City: what reached the Wasatch
+
 # Hourly RAP analyses (obs/rap.py, owner 2026-10-29): the observed 700 mb flow at every point, the storms' observed
 # regime (weighted by observed precip); the SLC balloons above are the cross-check. NOAA AWS through Herbie, no key.
 rap:
@@ -221,12 +235,17 @@ cwx:
   slr_shrink_storms: 3                          # pseudo-storms pulling the snow-ratio scale to its parent
   slr_cap: [0.4, 1.3]                           # snow-ratio scale limits
   weight_floor_in: 0.05                         # blend weight = 1 / (corrected mean abs block error + this)
+  # CWXE, our ensemble (owner 2026-12-25; cwxe.py): each ensemble's members corrected like CWX, one vote each
+  ensemble:
+    parents: {GEFS: GFS, ENS: IFS, GEPS: GDPS, RRFSENS: RRFS}   # ensemble -> the model whose CWX multiplier it starts from
+    per_family: 20                              # members drawn from each ensemble (whole members, evenly)
+    max_input_age_hours: 24                     # an ensemble run older than this at the cycle is left out
 
 # HTML storm report (owner, 2026-10-29; src/cottonwoods/htmlreport.py, probs.py, trends.py): internal only, never
 # the feed. data/reports/storms_latest.html, rebuilt every pass next to the text report.
 probs:                     # UNCALIBRATED shares of members until verified storms test them
   water_in: [0.25, 0.5, 1.0, 2.0]          # storm water thresholds: share of members reaching each
-  families: {GEFS: GFS, ENS: IFS}          # ensemble -> the deterministic run whose snow ratio its members borrow
+  families: {GEFS: GFS, ENS: IFS, GEPS: GDPS}   # ensemble -> the deterministic run whose snow ratio its members borrow
   lagged: {models: [HRRR, RRFS, NAMNEST, NAM, RDPS], runs: 4,   # time-lagged high-res set: each model's last 4 runs
            block_snow_in: 1.0}             # per 12 h block: share of those runs with at least this much snow
 trends:
@@ -343,7 +362,7 @@ archive:
   format: parquet          # parquet | csv  (csv only for machines without pyarrow)
   # Every model archived by the scheduled pass (scripts/run_models.bat). Remove one to stop archiving it.
   # IFS = ECMWF HRES; GEFS and ENS (ECMWF ensemble) are archived as precip only, one row per member.
-  models: [HRRR, NAMNEST, NAM, RDPS, GFS, GDPS, IFS, GEFS, ENS, RRFS, RRFSENS, UUHRRR, UUGFS]
+  models: [HRRR, NAMNEST, NAM, RDPS, GFS, GDPS, IFS, GEFS, ENS, GEPS, RRFS, RRFSENS, UUHRRR, UUGFS]
   # Every model, past and present, is archived/pulled ONLY at these init hours, so models are compared run for run.
   # (HRRR's 00/06/12/18z runs are also the only ones that reach 48 h; its other hourly runs stop at 18 h.)
   cycles_utc: [0, 6, 12, 18]

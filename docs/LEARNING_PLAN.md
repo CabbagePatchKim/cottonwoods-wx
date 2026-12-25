@@ -38,6 +38,30 @@ The answer decides what the correction targets. Do this first.
    penetration of ARs). Physical reason to expect a bias: coarse globals (GFS, GDPS, IFS) smooth the Sierra crest
    lower, rain out less there and send too much moisture on to Utah; HRRR / RRFS (3 km) less so. Test per model.
    Season 2026-27 to 12/23: SW-flow blocks at Alta ~right (ratio 0.9-1.0) on a few storms: needs the backfill.
+    METHOD (owner 2026-12-24: compare forecast vs observed IVT, and the flow at several heights, for ARs that did /
+    didn't deliver): IVT error ALONG THE PATH, per run and 6 h step, at transect points: coast (~39N 123.5W),
+    Sierra crest (~39N 120.3W), Reno (REV), Elko (LKN) / west Utah desert (~40.5N 113W), SLC. Where the forecast
+    error first appears says why: already at the coast = AR landed wrong (not depletion); right at the coast, too
+    high from Reno on = too much moisture let over the Sierra (the hypothesis); right to SLC but Wasatch dry = local.
+    At the Wasatch also: 700 mb wind normal to the crest (W component; straight SW lifts less, LCC partly shadowed),
+    850-700 mb stability / blocking, fraction of IVT below 700 mb, freezing level (rain at the gauges looks like a
+    water miss). Outcome: Wasatch obs / fc water per storm and model. FORECAST side: IVT (1000-300 mb q, u, v),
+    direction and u/v at 850/700/500 mb at the transect points only, per run (no full maps; small). OBSERVED side:
+    balloons OAK, REV, LKN, SLC (IGRA / UWyo, 00/12z, model-independent) and the RAP analyses already pulled; ERA5
+    (~5 d late) for the backfill. Cases: inland-AR catalogues (Rutz et al.) label 2000-26 events; GDEX GFS runs give
+    the forecast side; aim 30-60 events, split delivered vs under-delivered. First live case: storm 2026123018
+    (12/29-31; data/reports/watch_2026123018.md).
+    BUILT 12/25 (v2.0.0): ar_path.py, config ar_path, scripts/ar_path.py (forecast / observed by point and lead).
+   STORM TYPE: FAST FRONT vs LAKE EFFECT (owner 2026-12-23: HRRR / RRFS / RDPS seem best in lake effect; owner
+    thought IFS best on fast fronts). Today both are just "NW cold", so CWX corrects them alike. Lake-effect
+    predictors per 12 h block, from each run's profiles + observed lake: Great Salt Lake surface temp (MODIS / GOES
+    SST, or a seasonal climatology) minus 700 mb temp (>= ~16 C favours bands; Steenburgh et al. 2000, Alcott et al.
+    2012 "GSL-effect"), wind direction over the lake (~300-340 deg reaches the Cottonwoods), 850-700 mb stability,
+    hours of post-frontal flow; fast front = 700 mb temp drop >= ~5 C within 12 h, front passage in the block.
+    Then corrections and blend weights per model x storm type. Season to 12/23 (Alta, runs 0-48 h before; 4 storms):
+    fast fronts 12/15 + 12/21: RDPS best (4.8"/6, 7.4"/7), IFS about half both times, HRRR good on 12/21 but ~0 at
+    12-36 h on 12/15; lake-effect-like 12/12-13 (36 h NW cold): RRFS / HRRR only ones close (19.1 / 13.5 vs 14),
+    IFS 4.2. IFS driest in all four. Too few storms: test on the backfill (GSL-effect events 2000-26).
 2. TIMING: delay the onset / trim the first blocks when the forecast shows a deep dry gap under the cloud; each
    model's measured trough-timing bias by pattern (shortwave matching) shifts its steps (days 2-5).
 3. BLEND WEIGHTS per model x lead x regime from out-of-sample error after correction, shrunk toward equal weights;

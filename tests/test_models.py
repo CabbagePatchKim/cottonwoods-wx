@@ -112,7 +112,7 @@ def test_every_coarse_model_stores_its_own_block_of_cells():
               "GDPS": "gdps_40.65N_111.60W", "GEFS": "gefs_41.00N_112.00W"}
     for model, name in expect.items():
         pts = fa.run_points(model, cfg)
-        cells = [p for p in pts if p not in cfg["points"]]
+        cells = [p for p in pts if p not in cfg["points"] and not p.startswith("path_")]   # path: ar_path.py
         # GDPS 2 x 3 (owner 2026-11-19: a column east for park_city at the Thaynes SNOTEL); the others 2 x 2
         assert len(cells) == (6 if model == "GDPS" else 4) and name in cells, model
     assert "gdps_40.65N_111.45W" in fa.run_points("GDPS", cfg)
@@ -268,7 +268,8 @@ def test_every_model_has_a_kind_and_the_reports_build_from_deterministic_rows_on
     assert r.REGISTRY["UUGFS"].based_on == "GFS"
     pulled = {m for m in r.REGISTRY if r.kind_of(m) != "ours"}                   # CWX is built (cwx.py), not pulled
     assert {m for ms in r.STREAMS.values() for m in ms} == pulled                # every pulled model has a stream
-    assert r.kind_of("CWX") == "ours" and {m for m in r.REGISTRY if r.kind_of(m) == "ours"} == {"CWX"}
+    assert r.kind_of("CWX") == "ours" and {m for m in r.REGISTRY if r.kind_of(m) == "ours"} == {"CWX", "CWXE"}
+    assert r.kind_of("GEPS") == "ensemble" and r.stream_of("GEPS") == "canada"
     fc = pd.DataFrame({"model": ["HRRR", "UUHRRR", "RRFSENS", "GEFS", "CWX"], "member": [np.nan, np.nan, 1.0, 2.0, np.nan]})
     assert r.deterministic(fc)["model"].tolist() == ["HRRR"]                    # CWX never sets windows or medians
 
@@ -408,3 +409,29 @@ def test_two_subsets_with_the_same_herbie_name_each_get_their_own_file():
         assert a != b and a.read_text() == "levels" and b.read_text() == "surface"
         h.download = h.missing
         assert not fetch_subset(h, "cape").exists()          # passed through unchanged; field_files skips it
+
+
+def test_the_global_models_also_store_the_atmospheric_river_path_points_and_others_dont():
+    cfg = make_cfg()
+    for model in ("GFS", "IFS", "GDPS"):
+        path = [p for p in fa.run_points(model, cfg) if p.startswith("path_")]
+        assert set(path) == {"path_" + k for k in cfg["ar_path"]["points"]}, model
+    for model in ("HRRR", "RDPS", "GEFS", "ENS", "GEPS"):
+        assert not any(p.startswith("path_") for p in fa.run_points(model, cfg)), model
+
+
+def test_gdps_gets_the_850_mb_wind_and_humidity_files_and_rdps_stays_lean():
+    from cottonwoods.models import canada
+    g, r = canada._fields("GDPS"), canada._fields("RDPS")
+    assert {"u_850_ms", "v_850_ms", "rh_850", "rh_800"} <= set(g)
+    assert not {"u_850_ms", "v_850_ms", "rh_850", "rh_800"} & set(r) and {"u_700_ms", "rh_750"} <= set(r)
+
+
+def test_geps_files_hold_every_member_as_its_own_message():
+    from cottonwoods.models import canada
+    # two fake GRIB2 messages back to back: "GRIB" + 4 bytes + total length (8 bytes, big-endian), then the body
+    def msg(body: bytes) -> bytes:
+        return b"GRIB" + bytes([0, 0, 0, 2]) + (16 + len(body)).to_bytes(8, "big") + body
+    a, b = msg(b"one" * 5), msg(b"second")
+    parts = canada._messages(b"junk" + a + b)
+    assert parts == [a, b]

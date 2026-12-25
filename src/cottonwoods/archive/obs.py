@@ -46,6 +46,11 @@ def sounding_dir(root: Path | None = None) -> Path:
     return (root or ARCHIVE_DIR) / "obs" / "sounding"
 
 
+def sounding_path_dir(root: Path | None = None) -> Path:
+    """Balloons along the atmospheric-river path (config ar_path; Salt Lake's stay in sounding_dir)."""
+    return (root or ARCHIVE_DIR) / "obs" / "sounding_path"
+
+
 def rap_dir(root: Path | None = None) -> Path:
     return (root or ARCHIVE_DIR) / "obs" / "rap"
 
@@ -224,6 +229,25 @@ def archive_soundings(cfg: dict, begin: str, end: str, root: Path | None = None,
     return total
 
 
+def archive_path_soundings(cfg: dict, begin: str, end: str, root: Path | None = None, fetcher=None) -> int:
+    """The ar_path balloons (Oakland, Reno, Elko; not Salt Lake, already in `soundings:`) for [begin, end] UTC,
+    merged into obs/sounding_path like archive_soundings."""
+    total = 0
+    slc = {v["station"] for v in (cfg.get("soundings") or {}).values()}
+    for name, v in ((cfg.get("ar_path") or {}).get("points") or {}).items():
+        st = v.get("balloon")
+        if not st or st in slc:
+            continue
+        df = (fetcher or sounding.fetch)(st, begin, end)
+        if df.empty:
+            continue
+        df["site"] = name
+        df["fetched_at"] = pd.Timestamp(datetime.now(timezone.utc).replace(tzinfo=None))
+        total += merge_into_store(df, cfg, store=sounding_path_dir(root),
+                                  key=["station", "time_utc", "pressure_hpa", "levelcode"])
+    return total
+
+
 def archive_rap(cfg: dict, begin: str, end: str, root: Path | None = None, fetcher=None, now=None) -> int:
     """Every hour in [begin, end) UTC that the store lacks and RAP has had time to post (config rap.lag_hours): its
     700 mb analysis at every point (obs/rap.py), merged into the store. Analyses don't change, so stored hours are
@@ -333,6 +357,11 @@ def load_ghcn(start=None, end=None, root: Path | None = None) -> pd.DataFrame:
 def load_soundings(start=None, end=None, root: Path | None = None) -> pd.DataFrame:
     """Every archived balloon level. Use cottonwoods.obs.sounding.summarize() for one row per sounding."""
     return _load_store(sounding_dir(root), start, end)
+
+
+def load_path_soundings(start=None, end=None, root: Path | None = None) -> pd.DataFrame:
+    """Every archived level of the ar_path balloons (Salt Lake's: load_soundings)."""
+    return _load_store(sounding_path_dir(root), start, end)
 
 
 def load_obs(start=None, end=None, root: Path | None = None) -> pd.DataFrame:

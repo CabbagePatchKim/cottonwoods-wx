@@ -12,7 +12,8 @@ Every model has a KIND (owner, 2026-10-30: the reports keep the three apart):
   ensemble       many members (a `member` column): only as chances, plus one compact line per ensemble
   ours           CWX, our own forecast (cwx.py, owner 2026-12-23): corrected blend of the deterministic models, built
                  by scripts/cwx.py, never pulled; its own row on the models page and in the storm tables, scored
-                 like a model, never in the medians, the storm windows or the feed
+                 like a model, never in the medians, the storm windows or the feed. CWXE (cwxe.py, 2026-12-25): our
+                 ensemble, the same with members: shown with the ensembles, never in the raw-ensemble confidence
 """
 from __future__ import annotations
 
@@ -127,6 +128,9 @@ REGISTRY: dict[str, ModelSpec] = {
     # Ensembles, precip only: GEFS 31 members to 384 h in 6 h buckets; ECMWF ENS 50 members
     "GEFS": ModelSpec("GEFS", lambda i, c: _steps((6, 384, 6)), lag_hours=7.0, members=31),
     "ENS": ModelSpec("ENS", _ens_fxx, lag_hours=9.0, members=50),
+    # Canadian ensemble GEPS ("CMCE", owner 2026-12-25; canada.pull_geps): 21 members, 00/12z, 6 h steps to 240 h
+    # (the ensembles' report reach); ~5-6 MB a file, all members in one. Datamart only (~30 days): archived live.
+    "GEPS": ModelSpec("GEPS", lambda i, c: _steps((6, 240, 6)), lag_hours=6.0, members=21, only_cycles=(0, 12)),
     # RRFS (NOAA, 3 km; operational 2026-11-03, replacing NAM / NAM Nest; AWS noaa-rrfs-ops-pds): deterministic
     # hourly to 48 h then 3-hourly to 84 h, and its 5-member ensemble 3-hourly to 60 h WITH temperatures
     "RRFS": ModelSpec("RRFS", lambda i, c: _steps((1, 48, 1), (51, 84, 3)), lag_hours=3.0),
@@ -141,6 +145,9 @@ REGISTRY: dict[str, ModelSpec] = {
     # OUR forecast (cwx.py): built from the archived runs by scripts/cwx.py, never pulled (not in archive.models)
     "CWX": ModelSpec("CWX", lambda i, c: _steps((c["cwx"]["step_hours"], c["report"]["deterministic_lead_hours"],
                                                  c["cwx"]["step_hours"])), lag_hours=0.0, kind="ours"),
+    # OUR ensemble (cwxe.py, owner 2026-12-25): the ensembles' members corrected like CWX, 12 h blocks, built with CWX
+    "CWXE": ModelSpec("CWXE", lambda i, c: _steps((12, c["report"]["ensemble_lead_hours"], 12)), lag_hours=0.0,
+                      kind="ours"),
 }
 
 
@@ -149,7 +156,7 @@ REGISTRY: dict[str, ModelSpec] = {
 STREAMS: dict[str, list[str]] = {
     "noaa": ["HRRR", "NAMNEST", "NAM", "GFS", "GEFS"],   # AWS (+ NCAR GDEX for GFS)
     "ecmwf": ["IFS", "ENS"],                             # ECMWF open data (Google mirror)
-    "canada": ["RDPS", "GDPS"],                          # Environment Canada MSC Datamart
+    "canada": ["RDPS", "GDPS", "GEPS"],                  # Environment Canada MSC Datamart
     "rrfs": ["RRFS", "RRFSENS"],                         # AWS noaa-rrfs-ops-pds (its own stream: big files)
     "uu": ["UUHRRR", "UUGFS"],                           # University of Utah text products (small)
 }
@@ -175,6 +182,9 @@ def get_puller(model: str, cfg: dict):
     if model in ("RDPS", "GDPS"):
         from . import canada
         return partial(canada.pull_run, model, workers=workers)
+    if model == "GEPS":
+        from . import canada
+        return partial(canada.pull_geps, workers=workers)
     if model in ("NAM", "NAMNEST", "IFS"):
         from . import herbie_generic
         return partial(herbie_generic.pull_run, model, workers=workers, throttle=cfg["archive"]["throttle"])
