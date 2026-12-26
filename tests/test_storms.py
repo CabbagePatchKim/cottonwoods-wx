@@ -1097,3 +1097,31 @@ def test_deer_valley_is_scored_on_its_dvo_gauge_and_board():
     assert np.isnan(observed_snow(st, pd.DataFrame(), None, cfg, "alta", 1.0, {"deer_valley": dvo})[0])
     assert observed_snow(st, pd.DataFrame(), None, cfg, "deer_valley", 0.0, {"deer_valley": dvo.iloc[:0]}) == \
         (0.0, "Deer Valley DVO gauge dry")
+
+
+def test_dvo_rows_show_on_the_private_pages_and_its_late_readings_warn():
+    # owner 2026-12-26: Deer Valley DVO like Collins on the private pages, and the same late-data warning
+    import importlib.util
+    from cottonwoods.htmlreport import worker_observed_html
+    from cottonwoods.report import observed_today
+    cfg = make_cfg()
+    dvo = pd.DataFrame({"start_utc": pd.date_range("2026-12-26 00:00", periods=6, freq="h"),
+                        "end_utc": pd.date_range("2026-12-26 01:00", periods=6, freq="h"), "period_h": 1,
+                        "new_snow_in": 1.0, "water_in": 0.1, "depth_in": 30.0})
+    now = pd.Timestamp("2026-12-26 06:00")
+    got = observed_today({}, None, cfg, now, pd.Timestamp("2026-12-26 00:00"), {"deer_valley": dvo})
+    assert got["deer_valley"]["source"] == "DVO" and abs(got["deer_valley"]["snow_in"] - 6.0) < 1e-9
+    assert observed_today({}, None, cfg, now, pd.Timestamp("2026-12-26 00:00")) == {}     # public: no DVO
+    t = pd.DataFrame({"storm_id": ["live"], "point": "alta", "status": ["forecast"],
+                      "fc_start": [pd.Timestamp("2026-12-25 22:00")], "fc_end": [pd.Timestamp("2026-12-26 20:00")],
+                      "final_start": pd.NaT, "final_end": pd.NaT})
+    page = worker_observed_html(t, {"deer_valley": dvo}, None, cfg, now)
+    assert "Observed at Deer Valley (DVO)" in page and "data courtesy of Deer Valley Resort" in page and '6"' in page
+    assert worker_observed_html(t, None, None, cfg, now) == ""
+    spec = importlib.util.spec_from_file_location("collins_due", Path(__file__).resolve().parents[1] / "scripts" / "collins_due.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    late = now + pd.Timedelta(hours=cfg["storms"]["collins_worker_late_hours"] + 6)
+    msg = mod.collins_progress(t, cfg, late, dvo, "Deer Valley DVO", "Deer Valley DVO (Worker)")
+    assert msg.startswith("DEER VALLEY DVO WORKER BEHIND") and "'Deer Valley DVO (Worker)'" in msg
+    assert mod.collins_progress(t, cfg, now, dvo, "Deer Valley DVO") == ""

@@ -151,7 +151,10 @@ Storms, verification, reports
   archive_worker -> data/archive/obs/dvo; load_point_readings -> point_steps (its hourly gauge = Deer Valley's
   observed water) and observed_snow (its Snow Interval board first, then NWS / hand, then "DVO gauge dry"). Storms
   are still found and timed at Alta. RECORD, NEVER PUBLISH like Collins (data courtesy of Deer Valley Resort); the
-  pass prints counts and times only. UNCHECKED: whether DVO's 1 h precip gauge catches snow (first storm will tell).
+  pass prints counts and times only. Private pages (owner 12/26): DVO snow/water rows in the 12 h blocks of the
+  storm under way (storms_latest.txt only, never the printed text), "Observed at Deer Valley" on the storm page,
+  DVO "obs so far" in the saved model report; scripts/collins_due.py warns when DVO hours fall behind during a storm
+  (collins_progress with station=). UNCHECKED: whether DVO's 1 h precip gauge catches snow (first storm will tell).
   No grid-block widening: ~0.25 km past the -111.50 edge.
 - PLOTS PAGE (owner 2026-12-25; `plots.py`, `scripts/plots.py`, config plots, pass step "Plots" after Model report,
   skipped by releases without the script): data/reports/plots.html = the viewer's /plots tab. Per point: CWXE water /

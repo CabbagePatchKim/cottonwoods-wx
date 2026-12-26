@@ -17,7 +17,7 @@ from datetime import datetime, timedelta, timezone
 import pandas as pd
 
 from cottonwoods.archive.forecasts import load_forecasts
-from cottonwoods.archive.obs import load_collins_readings, load_snotel
+from cottonwoods.archive.obs import load_collins_readings, load_point_readings, load_snotel
 from cottonwoods.config import REPORTS_DIR, load_config
 from cottonwoods import timefmt
 from cottonwoods.report import day_windows, observed_today, render, staleness
@@ -46,8 +46,9 @@ else:
     day0 = day_windows(pd.Timestamp(now), 1, cfg["verify"]["window_end_utc_hour"])[0][0]
     psteps = point_steps(load_snotel(start=day0 - timedelta(days=1)), cfg)
     body = render(fc, cfg, points, args.days, partial=True, observed=observed_today(psteps, None, cfg, now, day0))
+    others = load_point_readings(cfg)         # Deer Valley DVO: private, like Collins
     body_private = render(fc, cfg, points, args.days, partial=True,
-                          observed=observed_today(psteps, load_collins_readings(), cfg, now, day0))
+                          observed=observed_today(psteps, load_collins_readings(), cfg, now, day0, others))
 print(header + "\n" + body)
 text = header + "\n" + body_private
 out = REPORTS_DIR

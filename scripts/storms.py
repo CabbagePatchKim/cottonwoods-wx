@@ -52,11 +52,12 @@ d_snd = load_soundings(start=d_obs["time_utc"].min() - timedelta(days=1)) if fir
 days = verify.gauge_pillow_days(d_obs, cfg, summarize(d_snd).set_index("time_utc") if not d_snd.empty else None)
 days = verify.merge_gauge_pillow_days(days, days_path)
 verify.undercatch_summary(days, cfg).to_csv(PROCESSED_DIR / "undercatch_summary.csv", index=False)
-psteps = storms.point_steps(obs, cfg, others)
+psteps = storms.point_steps(obs, cfg)                       # SNOTEL only: the printed report is public
+psteps_private = storms.point_steps(obs, cfg, others)       # + Deer Valley's DVO gauge (private files only)
 head = f"Storms, {timefmt.now_line(now)}. Times are Mountain (MDT/MST), 24-hour.\n\n"
 # PRINTED (the pass log is public): no Collins values. SAVED (private bucket / viewer): with the Collins rows.
 text = head + render_storms(table, fc, cfg, now, psteps)
-text_private = head + render_storms(table, fc, cfg, now, psteps, readings=readings)
+text_private = head + render_storms(table, fc, cfg, now, psteps_private, readings=readings, point_readings=others)
 scores, totals = storms.load_scores(), load_totals()
 binned = storms.bin_scores(table, scores, totals, readings, cfg, others)
 storms.save_bin_scores(binned)
@@ -88,6 +89,6 @@ out.mkdir(parents=True, exist_ok=True)
 # private, not the feed
 html = htmlreport.render_html(table, fc, cfg, now, text_private + "\n" + vtext,
                               load_ghcn(start=now - timedelta(days=40)), uu.load_use(), readings=readings,
-                              totals=totals)
+                              totals=totals, point_readings=others)
 (out / "storms_latest.html").write_text(html, encoding="utf-8")
 (out / "guide.html").write_text(htmlreport.guide_html(cfg, now, table, binned), encoding="utf-8")   # viewer Guide (private)

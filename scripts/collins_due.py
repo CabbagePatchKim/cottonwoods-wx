@@ -5,7 +5,8 @@ Always: the agreed plan (docs/PLAN.md, owner 2026-10-30), so each session opens 
 Then (owner 2026-11-10: no more hand entries; the Worker's hours, then NWS statements, give Collins totals) two
 warnings, each only when something is wrong:
   - a storm under way or just ended while the newest Collins hour is older than storms.collins_worker_late_hours
-    (the Worker or the pass's obs step may be failing; the NWS page holds only ~2 days);
+    (the Worker or the pass's obs step may be failing; the NWS page holds only ~2 days); the same for each other
+    station the Worker scrapes (config worker_obs: Deer Valley DVO, owner 2026-12-26);
   - a storm verified (SNOTEL dry for storms.gap_hours) within storms.report_verified_days with no Collins total from
     the Worker's hours, an NWS statement or an old hand entry.
 The newest storm list is taken from
@@ -24,13 +25,15 @@ sys.path[:0] = [str(ROOT / "src"), str(Path.home() / ".cwx_pylib")]   # this cop
 import pandas as pd  # noqa: E402
 
 from cottonwoods import storms, timefmt  # noqa: E402
-from cottonwoods.archive.obs import collins_dir, load_collins_readings, load_totals  # noqa: E402
+from cottonwoods.archive.obs import (collins_dir, load_collins_readings, load_point_readings, load_totals,  # noqa: E402
+                                    worker_dir)
 from cottonwoods.config import load_config  # noqa: E402
 
 
-def newest_state() -> tuple[pd.DataFrame, pd.DataFrame, str]:
-    """The storm table and every Collins reading (the Worker's hours + hand entries), with the storm table and the
-    Worker's last two months taken from the bucket when it can be reached (quietly, 15 s at most), else local."""
+def newest_state(cfg: dict) -> tuple[pd.DataFrame, pd.DataFrame, dict, str]:
+    """The storm table, every Collins reading (the Worker's hours + hand entries) and the other Worker stations'
+    readings ({point: readings}), with the storm table and the Worker's last two months taken from the bucket when it
+    can be reached (quietly, 15 s at most), else local."""
     env_file = Path.home() / ".cwx_r2.env"
     try:
         from cottonwoods import bucket
@@ -42,17 +45,19 @@ def newest_state() -> tuple[pd.DataFrame, pd.DataFrame, str]:
         name = os.environ["CWX_BUCKET"].strip()
         with tempfile.TemporaryDirectory() as d:
             s3.download_file(name, "data/archive/storms.csv", str(storms.storms_path(Path(d))))
-            store = collins_dir(Path(d))
-            store.mkdir(parents=True)
             today = pd.Timestamp.now(tz="UTC")
-            for ym in {f"{today:%Y-%m}", f"{today - pd.Timedelta(days=31):%Y-%m}"}:
-                try:
-                    s3.download_file(name, f"data/archive/obs/collins/ym={ym}.parquet", str(store / f"ym={ym}.parquet"))
-                except Exception:  # noqa: BLE001 - that month has no Worker file yet
-                    pass
-            return storms.load_storms(Path(d)), load_collins_readings(root=Path(d)), "cloud"
+            for key, store in [("collins", collins_dir(Path(d)))] + [(n, worker_dir(n, Path(d)))
+                                                                    for n in cfg.get("worker_obs") or {}]:
+                store.mkdir(parents=True)
+                for ym in {f"{today:%Y-%m}", f"{today - pd.Timedelta(days=31):%Y-%m}"}:
+                    try:
+                        s3.download_file(name, f"data/archive/obs/{key}/ym={ym}.parquet", str(store / f"ym={ym}.parquet"))
+                    except Exception:  # noqa: BLE001 - that month has no Worker file yet
+                        pass
+            return (storms.load_storms(Path(d)), load_collins_readings(root=Path(d)),
+                    load_point_readings(cfg, root=Path(d)), "cloud")
     except Exception:  # noqa: BLE001 - offline, no credentials, no boto3: the local copy will do
-        return storms.load_storms(), load_collins_readings(), "laptop"
+        return storms.load_storms(), load_collins_readings(), load_point_readings(cfg), "laptop"
 
 
 def due(table: pd.DataFrame, cfg: dict, now: pd.Timestamp, totals: pd.DataFrame, readings: pd.DataFrame) -> pd.DataFrame:
@@ -65,11 +70,13 @@ def due(table: pd.DataFrame, cfg: dict, now: pd.Timestamp, totals: pd.DataFrame,
     return v.loc[missing].sort_values("final_start")
 
 
-def collins_progress(table: pd.DataFrame, cfg: dict, now: pd.Timestamp, readings: pd.DataFrame) -> str:
+def collins_progress(table: pd.DataFrame, cfg: dict, now: pd.Timestamp, readings: pd.DataFrame,
+                     station: str = "Collins", row: str = "Collins (Worker)") -> str:
     """While a storm is under way or just ended (its window reaches into the last storms.collins_page_hours, the
     NWS Collins page's reach): a warning when the newest Collins hour is older than storms.collins_worker_late_hours
     (hours older than the page's reach can no longer be recorded). "" when the readings are current or no storm is
-    that recent."""
+    that recent. station / row: another Worker station's name and its row in the pass's obs table (Deer Valley DVO:
+    the same page, the same reach)."""
     hours = cfg["storms"]["collins_page_hours"]
     edge = now - pd.Timedelta(hours=hours)
     live = []                                            # (storm_id, start, end) of storms begun and still on the page
@@ -85,11 +92,12 @@ def collins_progress(table: pd.DataFrame, cfg: dict, now: pd.Timestamp, readings
     where = (f"recorded through {timefmt.clock(last, weekday=True)}" if pd.notna(last) else "none recorded yet")
     lost = (f" Readings between {timefmt.clock(last, weekday=True)} and {timefmt.clock(edge, weekday=True)} may "
             "already be off the page." if pd.isna(last) or last < edge else "")
-    return (f"COLLINS WORKER BEHIND: storm(s) {names} reach into the last {hours} h, all the NWS Collins page shows, "
-            f"and Collins readings are {where}; readings before {timefmt.clock(edge, weekday=True)} drop off the "
-            f"page.{lost} At the start of your first reply, tell the owner the Worker's readings are late and suggest "
-            "checking the cln-scraper Worker's Logs tab in Cloudflare and the pass's obs step (row 'Collins "
-            "(Worker)'). If the storm is notable, an NWS statement may still give its total.")
+    return (f"{station.upper()} WORKER BEHIND: storm(s) {names} reach into the last {hours} h, all the NWS "
+            f"{station} page shows, and {station} readings are {where}; readings before "
+            f"{timefmt.clock(edge, weekday=True)} drop off the page.{lost} At the start of your first reply, tell the "
+            f"owner the Worker's {station} readings are late and suggest checking the cln-scraper Worker's Logs tab "
+            f"in Cloudflare and the pass's obs step (row '{row}'). If the storm is notable, an NWS statement may still "
+            "give its total.")
 
 
 def plan_context() -> str:
@@ -106,13 +114,19 @@ def main():
     cfg = load_config()
     now = pd.Timestamp.now(tz="UTC").tz_localize(None)
     plan = plan_context()
-    table, readings, source = newest_state()
+    table, readings, others, source = newest_state(cfg)
     need = due(table, cfg, now, load_totals(), readings)
     progress = collins_progress(table, cfg, now, readings)
     parts, notes = [], []
     if progress:
         parts.append(progress)
         notes.append("Collins Worker readings are late")
+    for w in (cfg.get("worker_obs") or {}).values():         # Deer Valley DVO: same Worker, same page reach
+        late = collins_progress(table, cfg, now, others.get(w["point"], pd.DataFrame()), w["name"],
+                                f"{w['name']} (Worker)")
+        if late:
+            parts.append(late)
+            notes.append(f"{w['name']} Worker readings are late")
     if not need.empty:
         lines = [f"- storm {st.storm_id}: {timefmt.clock(st.final_start, weekday=True)} to "
                  f"{timefmt.clock(st.final_end, weekday=True)}" for _, st in need.iterrows()]

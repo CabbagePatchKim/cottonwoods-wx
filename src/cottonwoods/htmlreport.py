@@ -533,6 +533,43 @@ def observed_html(storms: pd.DataFrame, readings: pd.DataFrame | None, totals: p
             + _table(["storm", "status", "Collins snow", "Collins water", "NWS snow", "NWS water", "scored as"], rows))
 
 
+def worker_observed_html(storms: pd.DataFrame, point_readings: dict | None, totals: pd.DataFrame | None, cfg: dict,
+                         now) -> str:
+    """Observed at each other point with a Worker station (config worker_obs: Deer Valley DVO), for the storm under way
+    and the recent ones: its new snow and water over the storm window (so far for one under way), and for a verified
+    storm the total its scores use (storms.observed_snow at that point). PRIVATE page only, like Collins."""
+    from .report import collins_window, worker_stations
+    from .storms import observed_snow, storm_span
+    recent = storms[storms["status"].isin(["forecast", "verified"])
+                    & (pd.to_datetime(storms["fc_start"]) <= pd.Timestamp(now))
+                    & (pd.to_datetime(storms["fc_end"]) >= pd.Timestamp(now)
+                       - pd.Timedelta(days=cfg["storms"]["report_verified_days"]))]
+    amt = lambda d, k, spec: "-" if not d or pd.isna(d.get(k)) else format(d[k], spec) + '"'  # noqa: E731
+    out = []
+    for point, w, r in worker_stations(cfg, point_readings):
+        if recent.empty:
+            break
+        label = cfg["points"].get(point, {}).get("label", point)
+        rows = []
+        for _, st in recent.sort_values("fc_start", ascending=False).iterrows():
+            s, e = storm_span(st)
+            going = st.status == "forecast" and pd.Timestamp(now) < e
+            got = collins_window(r, s, min(e, pd.Timestamp(now)), cfg)
+            used = (observed_snow(st, totals if totals is not None else pd.DataFrame(), None, cfg, point,
+                                  got["water_in"] if got else None, point_readings)
+                    if st.status == "verified" else (np.nan, ""))
+            state = "under way" if going else ("verified" if st.status == "verified" else "ended, awaiting verification")
+            miss = f" ({got['missing_hours']} of {got['hours']} h missing)" if got and got.get("missing_hours") else ""
+            rows.append([escape(f"{timefmt.clock(s, weekday=True)} - {timefmt.clock(e, weekday=True)}"), escape(state),
+                         amt(got, "new_snow_in", ".0f") + escape(miss), amt(got, "water_in", ".2f"),
+                         "-" if pd.isna(used[0]) else escape(f'{used[0]:.0f}" ({used[1]})', quote=False)])
+        out.append(f"<h2>Observed at {escape(label)}</h2><p class='note'>{escape(w['name'])} (hourly readings; so far "
+                   f"for a storm under way; {escape(w['credit'])}), and the total the scores use once a storm is "
+                   "verified. Private: not in the feed.</p>"
+                   + _table(["storm", "status", f"{w['site']} snow", f"{w['site']} water", "scored as"], rows))
+    return "".join(out)
+
+
 def noaa_html(ghcn: pd.DataFrame | None, storms: pd.DataFrame, cfg: dict, now) -> str:
     """NOAA ALTA (coop) daily water, new snow and depth, and totals over recent storms (observer days overlapping
     the storm window), to compare with Alta Collins by eye. NOAA posts these 1-3 weeks late."""
@@ -735,6 +772,9 @@ def guide_html(cfg: dict, now, storms: pd.DataFrame | None = None, binned: pd.Da
                          f"change = members' mean water, compared the same way."),
             ("Observed at Alta", "Collins so far, the NWS statement, and the total a verified storm is scored on. "
                                  "Private: never in the feed."),
+            ("Observed at Deer Valley", "DVO (Deer Valley's station, read by the same Worker) so far, and the total a "
+                                        "verified storm is scored on there: DVO's board, else a hand total, else 0 "
+                                        "when its gauge stayed dry. Data courtesy of Deer Valley Resort. Private."),
             ("NOAA ALTA", "The coop observer's daily 6 pm readings; posted 1-3 weeks late.")]),
         ("Storms text", "every model at every point", [
             ("Model rows", "Each model's newest run: water and snow per point over the window, snow level (first "
@@ -816,8 +856,9 @@ def guide_html(cfg: dict, now, storms: pd.DataFrame | None = None, binned: pd.Da
 
 def render_html(storms: pd.DataFrame, fc: pd.DataFrame, cfg: dict, now, text: str = "",
                 ghcn: pd.DataFrame | None = None, use=None, readings: pd.DataFrame | None = None,
-                totals: pd.DataFrame | None = None) -> str:
-    """The whole page: every storm still ahead or under way, observed at Alta (Collins / NWS; readings, totals),
+                totals: pd.DataFrame | None = None, point_readings: dict | None = None) -> str:
+    """The whole page: every storm still ahead or under way, observed at Alta (Collins / NWS; readings, totals) and
+    at the other Worker stations (point_readings: Deer Valley DVO),
     NOAA ALTA, and the full text report (use: the newest Utah Snow Ensemble run, uu.load_use)."""
     fc, adjusted = regime_adjusted(fc, cfg)
     open_ = storms[(storms["status"] == "forecast") & (pd.to_datetime(storms["fc_end"]) > pd.Timestamp(now))]
@@ -828,5 +869,6 @@ def render_html(storms: pd.DataFrame, fc: pd.DataFrame, cfg: dict, now, text: st
             f"content='width=device-width,initial-scale=1'><title>Cottonwoods storms</title><style>{CSS}</style></head>"
             f"<body><main><h1>Cottonwoods storms</h1><p class='muted'>{escape(timefmt.now_line(now))}. Times Mountain, "
             f"24-hour. Snow {'regime-adjusted' if adjusted else 'plain Kuchera'}. Internal; not the feed.</p>"
-            + "".join(body) + observed_html(storms, readings, totals, cfg, now) + noaa_html(ghcn, storms, cfg, now)
+            + "".join(body) + observed_html(storms, readings, totals, cfg, now)
+            + worker_observed_html(storms, point_readings, totals, cfg, now) + noaa_html(ghcn, storms, cfg, now)
             + full + "</main></body></html>")

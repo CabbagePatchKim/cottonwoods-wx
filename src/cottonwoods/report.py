@@ -287,11 +287,18 @@ def _collins_blocks(readings: pd.DataFrame, blks, now, cfg: dict) -> tuple[list[
     return snow, water
 
 
+def worker_stations(cfg: dict, point_readings: dict | None) -> list[tuple[str, dict, pd.DataFrame]]:
+    """(point, config worker_obs entry, readings) for each other Worker station that has readings (Deer Valley DVO)."""
+    return [(w["point"], w, point_readings[w["point"]]) for w in (cfg.get("worker_obs") or {}).values()
+            if w["point"] in (point_readings or {})]
+
+
 def observed_today(psteps: dict[str, pd.DataFrame] | None, readings: pd.DataFrame | None, cfg: dict, now,
-                   s) -> dict[str, dict]:
+                   s, point_readings: dict | None = None) -> dict[str, dict]:
     """What has fallen since `s` (the start of today's column) up to now, per point: SNOTEL gauge water (psteps,
     storms.point_steps); at storms.point (Alta) Collins new snow + water instead when `readings` are given (PRIVATE:
-    pass readings only for the saved report files). {point: {"water_in", "snow_in", "source"}}."""
+    pass readings only for the saved report files); likewise each other point's Worker station (point_readings,
+    Deer Valley DVO). {point: {"water_in", "snow_in", "source"}}."""
     out = {}
     for p in cfg["points"]:
         steps = (psteps or {}).get(p)
@@ -300,11 +307,15 @@ def observed_today(psteps: dict[str, pd.DataFrame] | None, readings: pd.DataFram
     got = collins_window(readings, s, now, cfg)
     if got is not None:
         out[cfg["storms"]["point"]] = {"water_in": got["water_in"], "snow_in": got["new_snow_in"], "source": "Collins"}
+    for p, w, r in worker_stations(cfg, point_readings):
+        got = collins_window(r, s, now, cfg)
+        if got is not None:
+            out[p] = {"water_in": got["water_in"], "snow_in": got["new_snow_in"], "source": w["site"]}
     return out
 
 
 def storm_block_lines(st, fc: pd.DataFrame, cfg: dict, now=None, osteps: pd.DataFrame | None = None,
-                      readings: pd.DataFrame | None = None) -> list[str]:
+                      readings: pd.DataFrame | None = None, point_readings: dict | None = None) -> list[str]:
     """A storm in fixed 12 h blocks (blocks.py), kept to two small tables so long storms stay readable:
       1. storms.block_point (Alta) snow by model, plus their median and the ensembles' share of wet members;
       2. every point's median snow (of the deterministic runs covering the whole block).
@@ -363,6 +374,10 @@ def storm_block_lines(st, fc: pd.DataFrame, cfg: dict, now=None, osteps: pd.Data
         csnow, cwater = _collins_blocks(readings, blks, now, cfg)
         out.append(row("Collins", "snow", csnow).rstrip() + "  Alta Collins new snow (in) so far")
         out.append(row("Collins", "water", cwater).rstrip() + "  Alta Collins water (in) so far")
+    for _, w, r in worker_stations(cfg, point_readings) if going else []:   # PRIVATE, like Collins (Deer Valley DVO)
+        wsnow, wwater = _collins_blocks(r, blks, now, cfg)
+        out.append(row(w["site"], "snow", wsnow).rstrip() + f"  {w['name']} new snow (in) so far")
+        out.append(row(w["site"], "water", wwater).rstrip() + f"  {w['name']} water (in) so far")
     out += [row(m, timefmt.cycle(i), ["-" if c == blocks.NONE else f"{v:.0%}" + ("*" if c == blocks.PART else "")
                                       for v, c in got]) + "  members wet" for m, i, got in ens]
     out += ["    12 h blocks: median snow (in) of the models covering the whole block, every point",
@@ -519,7 +534,8 @@ def storm_trend_lines(st, fc: pd.DataFrame, cfg: dict) -> list[str]:
 
 
 def render_storms(storms: pd.DataFrame, fc: pd.DataFrame, cfg: dict, now: pd.Timestamp,
-                  psteps: dict[str, pd.DataFrame] | None = None, readings: pd.DataFrame | None = None) -> str:
+                  psteps: dict[str, pd.DataFrame] | None = None, readings: pd.DataFrame | None = None,
+                  point_readings: dict | None = None) -> str:
     """Each storm still ahead or under way, with every model's newest run totalled over the storm window.
 
     Deterministic: water (in) and Kuchera snow (in, regime-adjusted when available). Ensembles: members reaching the
@@ -530,8 +546,9 @@ def render_storms(storms: pd.DataFrame, fc: pd.DataFrame, cfg: dict, now: pd.Tim
     Under each storm's totals: the same runs in fixed 12 h blocks (storm_block_lines), where short-range runs count.
     Last: whether each point's snow is trending up, down or the same vs each model's previous runs, with the ensembles'
     mean water (storm_trend_lines).
-    readings: Alta Collins readings for the storm under way (Collins rows in the 12 h blocks). PRIVATE: pass them
-    only for the saved file, never for printed output (the pass log is public).
+    readings: Alta Collins readings for the storm under way (Collins rows in the 12 h blocks); point_readings: other
+    points' Worker stations (DVO rows). PRIVATE: pass them only for the saved file, never for printed output (the
+    pass log is public).
     """
     fc, adjusted = regime_adjusted(fc, cfg)
     lines = ["Snow is regime-adjusted per step (each resort's history in that step's flow, regime_factors.csv)."
@@ -554,7 +571,7 @@ def render_storms(storms: pd.DataFrame, fc: pd.DataFrame, cfg: dict, now: pd.Tim
         labels = {p: v.get("label", p) for p, v in cfg["points"].items()}
         lines += _storm_table(models, list(cfg["points"]), tail_w, labels) if models else ["(no model reaches this storm)"]
         lines += storm_block_lines(st, fc, cfg, now, (psteps or {}).get(cfg["storms"]["block_point"]),
-                                   readings) if models else []
+                                   readings, point_readings) if models else []
         lines += storm_trend_lines(st, fc, cfg) if models else []
         lines.append("")
     for _, st in ended.iterrows():
