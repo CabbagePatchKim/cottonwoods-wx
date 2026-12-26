@@ -32,6 +32,12 @@ collins_source:
   key_header: X-CWX-Key
   timeout_s: 90                # the Worker may start a browser when asked to refresh
 
+# Other stations the same Worker scrapes (its ?site=, owner 2026-12-26): the same NWS table, read by obs/collins.py.
+# RECORD, NEVER PUBLISH, like Collins: stored in data/archive/obs/<key> (private bucket), shown only in private reports.
+# Each gives its point's observed water (hourly gauge) and new snow (the Snow Interval board), for verification only.
+worker_obs:
+  dvo: {site: DVO, point: deer_valley, name: "Deer Valley DVO", credit: "data courtesy of Deer Valley Resort"}
+
 # Verification backfill (src/cottonwoods/backfill.py, docs/PLAN.md step 4, owner 2026-11-10). A point whose own SNOTEL
 # gauges didn't exist yet uses these instead for finding past storms (Atwater reports only from the 2022-23 winter;
 # Snowbird SNOTEL, 9,170 ft, ~1.5 km from Collins, goes back years).
@@ -146,7 +152,7 @@ ar_path:
 # (every CWXE member, their mean and 10-90% band, CWX), freezing level (models' median and 10-90% bars), snow ratio
 # and CWX snow per 6 h. hours = how far after the newest CWXE run the time axis goes.
 plots:
-  points: [alta, snowbird, brighton, solitude, park_city]
+  points: [alta, snowbird, brighton, solitude, park_city, deer_valley]
   hours: 240
   band_pct: [10, 90]
   ratio_min_water_in: 0.02     # a step's snow ratio only where it has at least this much water
@@ -189,6 +195,13 @@ points:
   # change (earlier storms / days show null there).
   park_city:       {lat: 40.62350, lon: -111.53322, elev_ft: 9260, obs: [thaynes_canyon],
                     label: "Thaynes Canyon SNOTEL"}   # storm-table header "Thaynes SNTL"
+  # DEER VALLEY (owner 2026-12-26): forecast at the resort's DVO station ("DV - Ontario", MesoWest network DEERVLY,
+  # 9,100 ft, ~3 km ESE of Thaynes Canyon), beside park_city (kept). INTERNAL for now (not in the feed). Verification
+  # comes from DVO's hourly gauge and Snow Interval board through the owner's Collins Worker (worker_obs.dvo; obs
+  # stays empty: no SNOTEL). Just east
+  # of the GFS / IFS / ENS / GEFS blocks' -111.50 edge: it takes the edge cells (widening would move it ~1%).
+  deer_valley:     {lat: 40.609141, lon: -111.497424, elev_ft: 9100, obs: [], internal: true,
+                    label: "Deer Valley (DVO)"}
 
 # The 2x2 block of grid points around the Cottonwoods for each COARSE model. The resorts all sit nearest the same
 # one or two of these, so every run of these models also stores all four (with each cell's own profile), so
@@ -237,7 +250,7 @@ cwx:
   families: {GDPS: canada, RDPS: canada, HRRR: noaa_3km, RRFS: noaa_3km}   # share one vote (others: their own)
   regime_models: [IFS, GFS, GDPS]               # first one present gives every step's 700 mb flow / temperature
   canyons: {alta: lcc, snowbird: lcc, solitude: bcc, brighton: bcc, solitude_snotel: bcc, brighton_snotel: bcc,
-            park_city: back}
+            park_city: back, deer_valley: back}
   step_hours: 6                                 # CWX steps (UTC 00/06/12/18), out to report.deterministic_lead_hours
   pass_after_cycle_hours: 3.25                  # the pass in each 6 h cycle starts this long after it (Worker 03:15,
                                                 # 09:15, 15:15, 21:15Z; owner 2026-12-25): the replay builds each cycle

@@ -75,13 +75,13 @@ def test_internal_points_are_never_in_the_feed():
     # The SNOTEL-site points are archived and verified, but the website only ever sees the resorts
     cfg, f = _feed()
     internal = {p for p, v in cfg["points"].items() if v.get("internal")}
-    assert internal == {"solitude_snotel", "brighton_snotel"}
+    assert internal == {"solitude_snotel", "brighton_snotel", "deer_valley"}     # Deer Valley: internal (owner 12/26)
     # park_city (Park City Mountain at the Thaynes SNOTEL) joined the feed in v1.13 (owner 2026-11-19)
     assert set(feed.public_points(cfg)) == {"alta", "snowbird", "solitude", "brighton", "park_city"}
     assert not internal & set(f["meta"]["points"])
     assert not internal & set(f["daily"]["points"])
     assert all(not internal & set(r["points"]) for st in f["storms"]["storms"] for r in st["models"])
-    assert "solitude_snotel" not in json.dumps(f)
+    assert "solitude_snotel" not in json.dumps(f) and "deer_valley" not in json.dumps(f)
 
 
 def test_runs_ending_before_the_storm_ends_have_no_amounts():

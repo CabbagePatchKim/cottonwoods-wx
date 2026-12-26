@@ -59,6 +59,11 @@ def collins_dir(root: Path | None = None) -> Path:
     return (root or ARCHIVE_DIR) / "obs" / "collins"
 
 
+def worker_dir(name: str, root: Path | None = None) -> Path:
+    """Store of another station the Collins Worker scrapes (config worker_obs.<name>), e.g. data/archive/obs/dvo."""
+    return (root or ARCHIVE_DIR) / "obs" / name
+
+
 def pns_dir(root: Path | None = None) -> Path:
     return (root or ARCHIVE_DIR) / "obs" / "pns"
 
@@ -283,6 +288,17 @@ def archive_collins(cfg: dict, begin: str = "", end: str = "", root: Path | None
     return len(df)
 
 
+def archive_worker(cfg: dict, name: str, root: Path | None = None, fetcher=None) -> int:
+    """Hours of config worker_obs.<name> (e.g. Deer Valley DVO) from the Collins Worker's ?site=, merged into
+    data/archive/obs/<name> like archive_collins. RECORD, NEVER PUBLISH. Returns the number of hours received."""
+    site = cfg["worker_obs"][name]["site"]
+    df = collins.parse((fetcher or (lambda c: collins.fetch(c, site)))(cfg))
+    if df.empty:
+        return 0
+    merge_into_store(df, cfg, store=worker_dir(name, root), key=["time_utc"])
+    return len(df)
+
+
 def archive_pns(cfg: dict, begin: str, end: str, root: Path | None = None, fetcher=None) -> int:
     """NWS Preliminary Storm Information statements issued begin..end (obs/pns.py) -> one row per statement per
     station in config pns.sites, merged into data/archive/obs/pns (month = the reading's). A statement fetched again
@@ -305,6 +321,22 @@ def load_pns(start=None, end=None, root: Path | None = None) -> pd.DataFrame:
 def load_collins(start=None, end=None, root: Path | None = None) -> pd.DataFrame:
     """Stored Collins hours (time_utc, water_in, snow_interval_in, depth_in, temp_f, rh_pct, fetched_at)."""
     return _load_store(collins_dir(root), start, end)
+
+
+def load_worker(name: str, start=None, end=None, root: Path | None = None) -> pd.DataFrame:
+    """Stored hours of config worker_obs.<name> (the load_collins columns)."""
+    return _load_store(worker_dir(name, root), start, end)
+
+
+def load_point_readings(cfg: dict, root: Path | None = None) -> dict[str, pd.DataFrame]:
+    """{point: readings} for each config worker_obs station (collins.readings of its stored hours; the
+    load_hand_obs columns). Points with no stored hours are left out. PRIVATE, like Collins."""
+    out = {}
+    for name, w in (cfg.get("worker_obs") or {}).items():
+        r = collins.readings(load_worker(name, root=root))
+        if not r.empty:
+            out[w["point"]] = r
+    return out
 
 
 def load_rap(start=None, end=None, root: Path | None = None) -> pd.DataFrame:

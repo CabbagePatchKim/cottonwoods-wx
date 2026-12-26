@@ -101,3 +101,14 @@ def test_geps_reaches_the_ensembles_end_from_a_run_twelve_hours_older():
     cfg = make_cfg()
     fxx = REGISTRY["GEPS"].fxx_list(datetime(2026, 12, 25, 12), cfg)
     assert max(fxx) >= cfg["report"]["ensemble_lead_hours"] + 12 and fxx[:2] == [6, 12]
+
+
+def test_deer_valley_is_an_internal_back_side_point_beside_park_city():
+    # owner 2026-12-26: a separate point at Deer Valley's DVO station; park_city (Thaynes Canyon SNOTEL) stays
+    from cottonwoods import feed
+    from cottonwoods.config import load_config
+    cfg = load_config()
+    dv = cfg["points"]["deer_valley"]
+    assert dv["internal"] and dv["elev_ft"] == 9100 and abs(dv["lon"] + 111.4974) < 1e-3
+    assert "park_city" in feed.public_points(cfg) and "deer_valley" not in feed.public_points(cfg)
+    assert cfg["cwx"]["canyons"]["deer_valley"] == "back" and "deer_valley" in cfg["plots"]["points"]

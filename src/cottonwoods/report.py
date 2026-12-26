@@ -200,7 +200,8 @@ def render(fc: pd.DataFrame, cfg: dict, points: list[str], days: int | None = No
     lines.append("")
     for p in points:
         pt = cfg["points"][p]
-        note = ", SNOTEL site, internal: not in the feed" if pt.get("internal") else ""
+        site = ", SNOTEL site" if "SNOTEL" in pt.get("label", "") else ""          # Deer Valley (DVO) isn't one
+        note = f"{site}, internal: not in the feed" if pt.get("internal") else ""
         lines += [f"=== {pt.get('label', p).upper()}  ({pt['elev_ft']:,} ft{note})",
                   *model_table(fc, cfg, p, days, start, partial, (observed or {}).get(p)), ""]
     return "\n".join(lines)

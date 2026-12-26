@@ -1077,3 +1077,23 @@ def test_collins_so_far_is_private_and_matches_the_hours():
                             "obs_water_in": 0.6}])
     page = htmlreport.observed_html(storms, rd, pd.DataFrame(columns=["source"]), cfg, now + pd.Timedelta(hours=1))
     assert "Observed at Alta" in page and "6&quot;" not in page and '6"' in page and "0.60" in page
+
+
+def test_deer_valley_is_scored_on_its_dvo_gauge_and_board():
+    # owner 2026-12-26: Deer Valley has no SNOTEL; the Worker's DVO hours give its water and new snow
+    from cottonwoods.storms import observed_snow, point_steps
+    cfg = make_cfg()
+    st = pd.Series({"point": "alta", "fc_start": pd.Timestamp("2026-12-26 00:00"), "fc_end": pd.Timestamp("2026-12-26 10:00"),
+                    "final_start": pd.Timestamp("2026-12-26 00:00"), "final_end": pd.Timestamp("2026-12-26 10:00"),
+                    "obs_water_in": 1.0})
+    dvo = pd.DataFrame({"start_utc": pd.date_range("2026-12-26 00:00", periods=10, freq="h"),
+                        "end_utc": pd.date_range("2026-12-26 01:00", periods=10, freq="h"), "period_h": 1,
+                        "new_snow_in": 1.0, "water_in": 0.05, "depth_in": 30.0})
+    steps = point_steps(pd.DataFrame(), cfg, {"deer_valley": dvo})
+    assert list(steps) == ["deer_valley"] and abs(steps["deer_valley"]["qpf_mm"].sum() - 0.5 * 25.4) < 1e-6
+    snow, src = observed_snow(st, pd.DataFrame(), None, cfg, "deer_valley", 0.5, {"deer_valley": dvo})
+    assert snow == 10.0 and src.startswith("Deer Valley DVO")
+    # Alta is untouched by it, and a dry DVO gauge with no board reading says so
+    assert np.isnan(observed_snow(st, pd.DataFrame(), None, cfg, "alta", 1.0, {"deer_valley": dvo})[0])
+    assert observed_snow(st, pd.DataFrame(), None, cfg, "deer_valley", 0.0, {"deer_valley": dvo.iloc[:0]}) == \
+        (0.0, "Deer Valley DVO gauge dry")

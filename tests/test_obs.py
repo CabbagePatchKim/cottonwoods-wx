@@ -275,6 +275,25 @@ def test_collins_worker_hours_are_stored_and_hand_entries_win_value_by_value():
     assert collins.readings(pd.DataFrame()).empty
 
 
+def test_dvo_hours_come_from_the_same_worker_by_site_and_are_stored_apart():
+    # owner 2026-12-26: the Worker's ?site=DVO; same page layout, its own private store
+    cfg = make_cfg()
+    asked = []
+    rows = [_collins_row("Dec 25, 10:00 pm", water="0.05", interval="1.5", depth="28.0"),
+            _collins_row("Dec 25, 9:00 pm", water="0.00", interval="0.5", depth="27.8")]
+
+    def fetch(c):
+        asked.append("DVO")
+        return {"scraped": "2026-12-26T06:00:00Z", "rows": rows}
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+        assert oa.archive_worker(cfg, "dvo", root=root, fetcher=fetch) == 2
+        assert oa.load_collins(root=root).empty and (root / "obs" / "dvo").is_dir()
+        pr = oa.load_point_readings(cfg, root=root)
+        assert list(pr) == ["deer_valley"] and abs(pr["deer_valley"]["new_snow_in"].dropna().sum() - 1.0) < 1e-9
+    assert cfg["worker_obs"]["dvo"]["site"] == "DVO" and asked == ["DVO"]
+
+
 def test_collins_errors_never_show_the_secret_address():
     import os
     from cottonwoods.obs import collins

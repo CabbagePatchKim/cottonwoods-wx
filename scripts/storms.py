@@ -24,8 +24,8 @@ from cottonwoods import htmlreport, storms, timefmt, verify
 from cottonwoods.models import uu
 from cottonwoods.report import render_freezing, render_storms, render_verified
 from cottonwoods.archive.forecasts import load_forecasts
-from cottonwoods.archive.obs import (load_ghcn, load_collins_readings, load_rap, load_snotel, load_soundings,
-                                    load_totals)
+from cottonwoods.archive.obs import (load_ghcn, load_collins_readings, load_point_readings, load_rap, load_snotel,
+                                    load_soundings, load_totals)
 from cottonwoods.obs.sounding import summarize
 from cottonwoods.config import PROCESSED_DIR, REPORTS_DIR, load_config
 
@@ -40,8 +40,10 @@ if fc.empty:
 
 snd = load_soundings(start=now - timedelta(days=25))
 readings = load_collins_readings()
+others = load_point_readings(cfg)    # other points' Worker stations (Deer Valley DVO): PRIVATE, like Collins
 table = storms.run(fc, obs, cfg, now, soundings=summarize(snd) if not snd.empty else None,
-                   rap=load_rap(start=now - timedelta(days=25)), fc_raw=fc_raw, readings=readings)
+                   rap=load_rap(start=now - timedelta(days=25)), fc_raw=fc_raw, readings=readings,
+                   point_readings=others)
 
 days_path = PROCESSED_DIR / "gauge_pillow_days.csv"
 first = not days_path.exists()        # the first time: the whole archive; balloons only from the first SNOTEL day
@@ -50,13 +52,13 @@ d_snd = load_soundings(start=d_obs["time_utc"].min() - timedelta(days=1)) if fir
 days = verify.gauge_pillow_days(d_obs, cfg, summarize(d_snd).set_index("time_utc") if not d_snd.empty else None)
 days = verify.merge_gauge_pillow_days(days, days_path)
 verify.undercatch_summary(days, cfg).to_csv(PROCESSED_DIR / "undercatch_summary.csv", index=False)
-psteps = storms.point_steps(obs, cfg)
+psteps = storms.point_steps(obs, cfg, others)
 head = f"Storms, {timefmt.now_line(now)}. Times are Mountain (MDT/MST), 24-hour.\n\n"
 # PRINTED (the pass log is public): no Collins values. SAVED (private bucket / viewer): with the Collins rows.
 text = head + render_storms(table, fc, cfg, now, psteps)
 text_private = head + render_storms(table, fc, cfg, now, psteps, readings=readings)
 scores, totals = storms.load_scores(), load_totals()
-binned = storms.bin_scores(table, scores, totals, readings, cfg)
+binned = storms.bin_scores(table, scores, totals, readings, cfg, others)
 storms.save_bin_scores(binned)
 # Verification is its own report (owner, 2026-10-30: the Storms step got crowded): data/reports/verified_latest.txt,
 # printed by the pass's "Verified" step after the model report. This step prints the storms ahead only.

@@ -144,6 +144,15 @@ Storms, verification, reports
   Reno / Elko balloons go to obs/sounding_path (Salt Lake's stay in obs/sounding). IVT over 850-500 mb, the same way
   for models and balloons. fields.WIND_LEVELS now 850/700/500 (all models); GDPS also gets rh 850/800 (RDPS doesn't:
   the slow server).
+- DEER VALLEY POINT (owner 2026-12-26; config points.deer_valley): Deer Valley's DVO station ("DV - Ontario", 40.6091
+  -111.4974, 9,100 ft), INTERNAL (not in the feed), canyon "back" for CWX, on the Plots page. park_city (Thaynes
+  Canyon SNOTEL) stays, PUBLIC. Only runs archived after the release have it. Verified from DVO via the owner's
+  Collins Worker (?site=DVO, deployed 12/26; same table layout, obs/collins.parse): config worker_obs.dvo ->
+  archive_worker -> data/archive/obs/dvo; load_point_readings -> point_steps (its hourly gauge = Deer Valley's
+  observed water) and observed_snow (its Snow Interval board first, then NWS / hand, then "DVO gauge dry"). Storms
+  are still found and timed at Alta. RECORD, NEVER PUBLISH like Collins (data courtesy of Deer Valley Resort); the
+  pass prints counts and times only. UNCHECKED: whether DVO's 1 h precip gauge catches snow (first storm will tell).
+  No grid-block widening: ~0.25 km past the -111.50 edge.
 - PLOTS PAGE (owner 2026-12-25; `plots.py`, `scripts/plots.py`, config plots, pass step "Plots" after Model report,
   skipped by releases without the script): data/reports/plots.html = the viewer's /plots tab. Per point: CWXE water /
   snow plumes (members, mean, 10-90% band) + CWX, freezing level (deterministic newest runs + RRFS ensemble members,

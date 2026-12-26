@@ -45,15 +45,17 @@ def source(cfg: dict) -> tuple[str | None, str | None]:
     return (os.environ.get(c.get("url_env", "")) or None), (os.environ.get(c.get("key_env", "")) or None)
 
 
-def fetch(cfg: dict) -> dict:
-    """The Worker's JSON. Errors never include the address (it is a secret)."""
+def fetch(cfg: dict, site: str | None = None) -> dict:
+    """The Worker's JSON: Collins, or another station it scrapes (`site`, e.g. "DVO": config worker_obs; the Worker's
+    ?site=, owner 2026-12-26). The page layout is the same. Errors never include the address (it is a secret)."""
     import requests
     c = cfg["collins_source"]
     url, key = source(cfg)
     if not url:
         raise RuntimeError(f"no Collins source address ({c['url_env']} not set)")
     try:
-        r = requests.get(url, headers={c["key_header"]: key} if key else {}, timeout=c["timeout_s"])
+        r = requests.get(url, headers={c["key_header"]: key} if key else {}, timeout=c["timeout_s"],
+                         params={"site": site} if site else None)
     except requests.RequestException as e:
         raise RuntimeError(f"Collins source unreachable ({type(e).__name__})") from None
     if r.status_code != 200:

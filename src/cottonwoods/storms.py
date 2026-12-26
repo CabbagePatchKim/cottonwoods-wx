@@ -111,12 +111,26 @@ def obs_steps(obs: pd.DataFrame, sites: list[str], gcfg: dict) -> pd.DataFrame:
                          "qpf_mm": inc.to_numpy() * MM_PER_IN}).reset_index(drop=True)
 
 
-def point_steps(obs: pd.DataFrame, cfg: dict) -> dict[str, pd.DataFrame]:
-    """{point: observed steps} for every point with SNOTEL gauge data among its obs sites (config points.*.obs)."""
+def reading_steps(readings: pd.DataFrame | None) -> pd.DataFrame:
+    """Hourly gauge water of hand-obs style readings (archive.obs.load_point_readings) as observed steps (mm)."""
+    cols = ["valid_start", "valid_end", "qpf_mm"]
+    if readings is None or readings.empty:
+        return pd.DataFrame(columns=cols)
+    h = readings[(readings["period_h"] == 1) & readings["water_in"].notna()].sort_values("end_utc")
+    return pd.DataFrame({"valid_start": h["start_utc"], "valid_end": h["end_utc"],
+                         "qpf_mm": h["water_in"] * MM_PER_IN})[cols].reset_index(drop=True)
+
+
+def point_steps(obs: pd.DataFrame, cfg: dict, point_readings: dict | None = None) -> dict[str, pd.DataFrame]:
+    """{point: observed steps} for every point with SNOTEL gauge data among its obs sites (config points.*.obs), and
+    for a point without SNOTEL the hourly gauge of its Worker station (point_readings: archive.obs.load_point_readings,
+    e.g. Deer Valley DVO; owner 2026-12-26). PRIVATE source: only its scores use it, never the feed (internal point)."""
     out = {}
     for p, v in cfg["points"].items():
         sites = [s for s in (v.get("obs") or []) if s in cfg["snotel"]]
         steps = obs_steps(obs, sites, cfg["gauge"]) if sites and not obs.empty else pd.DataFrame()
+        if steps.empty:
+            steps = reading_steps((point_readings or {}).get(p))
         if not steps.empty:
             out[p] = steps
     return out
@@ -650,17 +664,25 @@ def collins_check(storm: pd.Series, totals: pd.DataFrame, readings: pd.DataFrame
 
 
 def observed_snow(storm: pd.Series, totals: pd.DataFrame, readings: pd.DataFrame | None, cfg: dict,
-                  point: str | None = None, obs_water_in: float | None = None) -> tuple[float, str]:
+                  point: str | None = None, obs_water_in: float | None = None,
+                  point_readings: dict | None = None) -> tuple[float, str]:
     """A verified storm's observed new snow at `point` (default: the storm's point) and where it came from, in the
     owner's order (2026-11-10): (the storm's point only: Alta) the Collins readings (the Worker's hours, plus any
     hand-entered ones), else the NWS statement total (pns_totals), else a hand-entered storm total, else 0 when that
     point's SNOTEL gauge saw no measurable water (obs_water_in; default the storm's). SNOTEL depth is too noisy for new
     snow, so a wet storm with none of these has no observed snow yet: (nan, "").
+    Another point with a Worker station (point_readings, e.g. Deer Valley DVO) uses that station's board first, in the
+    same order and with the same partial rule.
     PARTIAL COLLINS (owner 2026-11-17): readings missing more than storms.collins_max_missing_hours of the window's
     hours (a Worker outage) come after the statement and the hand total, used only when neither has snow."""
     point = point or storm.point
     water = storm.get("obs_water_in") if obs_water_in is None else obs_water_in
-    collins = hand_obs_totals(storm, readings, cfg) if point == storm.point else None
+    dry = "SNOTEL dry"
+    if point != storm.point and point in (point_readings or {}):     # another point's Worker station (Deer Valley DVO)
+        name = next((w["name"] for w in (cfg.get("worker_obs") or {}).values() if w["point"] == point), point)
+        collins, dry = hand_obs_totals(storm, point_readings[point], cfg, source=name), f"{name} gauge dry"
+    else:
+        collins = hand_obs_totals(storm, readings, cfg) if point == storm.point else None
     partial = bool(collins) and collins["missing_hours"] > cfg["storms"]["collins_max_missing_hours"]
     hand = [] if partial else [collins]
     hand += [pns_totals(storm, totals, cfg, point), manual_totals(storm, totals, cfg, point)]
@@ -669,12 +691,12 @@ def observed_snow(storm: pd.Series, totals: pd.DataFrame, readings: pd.DataFrame
         if found and pd.notna(found["new_snow_in"]):
             return float(found["new_snow_in"]), found["sources"]
     if pd.notna(water) and water < cfg["verify"]["event_swe_in"]:
-        return 0.0, "SNOTEL dry"
+        return 0.0, dry
     return np.nan, ""
 
 
 def bin_scores(storms: pd.DataFrame, scores: pd.DataFrame, totals: pd.DataFrame, readings: pd.DataFrame | None,
-               cfg: dict) -> pd.DataFrame:
+               cfg: dict, point_readings: dict | None = None) -> pd.DataFrame:
     """Every scored deterministic run (any lead) of every verified storm, at every scored point that has an observed
     snow total, with its bin score (cottonwoods.bins, event call included): storm_scores columns + obs_snow_in,
     obs_snow_source, fc_bin, obs_bin, bins_off, hit, bin_points, points, event, snow_err_in, water_err_in (forecast
@@ -685,7 +707,7 @@ def bin_scores(storms: pd.DataFrame, scores: pd.DataFrame, totals: pd.DataFrame,
     for _, st in storms[storms["status"] == "verified"].iterrows():
         sc = scores[(scores["storm_id"].astype(str) == str(st.storm_id)) & scores["fc_snow_in"].notna()]
         for point, g in sc.groupby("point"):
-            obs_in, source = observed_snow(st, totals, readings, cfg, point, g["obs_water_in"].iloc[0])
+            obs_in, source = observed_snow(st, totals, readings, cfg, point, g["obs_water_in"].iloc[0], point_readings)
             if np.isnan(obs_in):
                 continue
             for _, r in g.iterrows():
@@ -787,7 +809,8 @@ def _backfill_verified(storms: pd.DataFrame, fc: pd.DataFrame, psteps: dict, ost
 
 def run(fc: pd.DataFrame, obs: pd.DataFrame, cfg: dict, now: pd.Timestamp, root=None,
         soundings: pd.DataFrame | None = None, rap: pd.DataFrame | None = None,
-        fc_raw: pd.DataFrame | None = None, readings: pd.DataFrame | None = None) -> pd.DataFrame:
+        fc_raw: pd.DataFrame | None = None, readings: pd.DataFrame | None = None,
+        point_readings: dict | None = None) -> pd.DataFrame:
     """One pass: update forecast storms from the newest runs, verify any that are over. Returns the table.
 
     soundings: balloon summaries (cottonwoods.obs.sounding.summarize); rap: hourly RAP analyses
@@ -795,10 +818,12 @@ def run(fc: pd.DataFrame, obs: pd.DataFrame, cfg: dict, now: pd.Timestamp, root=
     fc_raw: blended models' unmodified runs (load_forecasts raw=True, "GFS raw"): scored next to fc, never used to
     find or time storms. readings: Alta Collins (archive.obs.load_collins_readings): a verified window also covers
     Collins's own precip (widen_with_collins), at verification and on any later pass its readings arrive.
+    point_readings: other points' Worker stations (archive.obs.load_point_readings): their hourly gauge is their
+    observed water (point_steps).
     """
     storms = update_forecast_storms(load_storms(root), fc, cfg, now)
     fc = pd.concat([fc, fc_raw], ignore_index=True) if fc_raw is not None and not fc_raw.empty else fc
-    psteps = point_steps(obs, cfg)
+    psteps = point_steps(obs, cfg, point_readings)
     osteps = psteps.get(cfg["storms"]["point"], pd.DataFrame(columns=["valid_start", "valid_end", "qpf_mm"]))
     for i, st in storms[storms["status"] == "forecast"].iterrows():
         done = ready_to_verify(st, osteps, cfg, now)

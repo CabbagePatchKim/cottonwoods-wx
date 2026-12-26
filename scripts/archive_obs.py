@@ -21,8 +21,8 @@ from datetime import datetime, timedelta, timezone
 import pandas as pd
 
 from cottonwoods import timefmt
-from cottonwoods.archive.obs import (archive_collins, archive_ghcn, archive_pns, archive_rap, archive_snotel, archive_synoptic,
-                                     catchup_begin, ghcn_begin, latest_obs, load_collins, load_pns, step_failed,
+from cottonwoods.archive.obs import (archive_collins, archive_worker, archive_ghcn, archive_pns, archive_rap, archive_snotel, archive_synoptic,
+                                     catchup_begin, ghcn_begin, latest_obs, load_collins, load_worker, load_pns, step_failed,
                                      with_retries)
 from cottonwoods.obs import collins, synoptic
 from cottonwoods.config import ensure_dirs, load_config
@@ -76,6 +76,9 @@ if cfg.get("collins_source") and not collins.source(cfg)[0]:
     status["obs:collins"] = f"skipped (no {cfg['collins_source']['url_env']})"
 elif cfg.get("collins_source"):
     sources.append(("obs:collins", archive_collins, [("", "")]))
+    # other stations the same Worker scrapes (config worker_obs, e.g. Deer Valley DVO): RECORD, NEVER PUBLISH, too
+    for name in cfg.get("worker_obs") or {}:
+        sources.append((f"obs:{name}", lambda c, b, e, n=name: archive_worker(c, n), [("", "")]))
 # NOAA GHCN-Daily (ALTA). Daily values, so even a 20-year span is only ~7,000 rows per element.
 if cfg.get("ghcn"):
     sources.append(("obs:ghcn", archive_ghcn, ghcn_spans or spans))
@@ -92,7 +95,7 @@ for tag, archive, source_spans in sources:
     for begin, end in source_spans:
         try:
             n = with_retries(lambda: archive(cfg, begin, end), cfg, f"{tag} {begin}..{end}")
-            status.setdefault(tag, f"ok ({n} hours received)" if tag == "obs:collins" else
+            status.setdefault(tag, f"ok ({n} hours received)" if tag == "obs:collins" or tag[4:] in (cfg.get("worker_obs") or {}) else
                               f"ok ({n} statement rows)" if tag == "obs:pns" else f"ok ({begin}..{end})")
         except Exception as e:  # noqa: BLE001  (failures print in full; the tables follow)
             print(f"[{tag}] {begin}..{end} FAILED after {cfg['obs_fetch']['retries']} tries: {e}")
@@ -111,6 +114,10 @@ rows = [(r.source, status.get(names[r.source], "not fetched"),
 if "obs:collins" in status:      # newest hour only, never values
     stored = load_collins(start=now - timedelta(days=3))
     rows.append(("Collins (Worker)", status["obs:collins"], when(stored["time_utc"].max()) if not stored.empty else "-"))
+for name, w in (cfg.get("worker_obs") or {}).items():     # newest hour only, never values
+    if f"obs:{name}" in status:
+        stored = load_worker(name, start=now - timedelta(days=3))
+        rows.append((f"{w['name']} (Worker)", status[f"obs:{name}"], when(stored["time_utc"].max()) if not stored.empty else "-"))
 if "obs:pns" in status:
     stored = load_pns(start=now - timedelta(days=60))
     rows.append(("NWS statements", status["obs:pns"],
