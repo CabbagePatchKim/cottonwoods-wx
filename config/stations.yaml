@@ -141,6 +141,20 @@ ar_path:
     wutah:  {lat: 40.50, lon: -113.00}                  # west Utah desert (no balloon)
     slc:    {lat: 40.77, lon: -111.95, balloon: KSLC}   # Salt Lake City: what reached the Wasatch
 
+# PLOTS page (owner 2026-12-25, plots.py -> data/reports/plots.html, the viewer's /plots; private, not the feed):
+# per point, from the newest CWXE and CWX runs and the deterministic models' newest runs: water and snow plumes
+# (every CWXE member, their mean and 10-90% band, CWX), freezing level (models' median and 10-90% bars), snow ratio
+# and CWX snow per 6 h. hours = how far after the newest CWXE run the time axis goes.
+plots:
+  points: [alta, snowbird, brighton, solitude, park_city]
+  hours: 240
+  band_pct: [10, 90]
+  ratio_min_water_in: 0.02     # a step's snow ratio only where it has at least this much water
+  level_max_age_hours: 24      # model runs older than this before the newest one are left out of the levels
+  # A freezing level under a model's ground (its profile never crossed 0 C) is plotted at an ESTIMATE: the model's
+  # 2 m temperature at its ground, warming this much per km going down (6.5 = standard atmosphere; owner 12/25)
+  below_ground_lapse_c_per_km: 6.5
+
 # Hourly RAP analyses (obs/rap.py, owner 2026-10-29): the observed 700 mb flow at every point, the storms' observed
 # regime (weighted by observed precip); the SLC balloons above are the cross-check. NOAA AWS through Herbie, no key.
 rap:

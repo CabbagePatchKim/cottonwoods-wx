@@ -43,6 +43,8 @@ REQUIRED = {
                "manual_match_hours", "report_verified_days", "max_lead_hours", "collins_page_hours",
                "collins_worker_late_hours", "collins_max_missing_hours"],
     "report": ["days", "deterministic_lead_hours", "ensemble_lead_hours"],
+    "plots": ["points", "hours", "band_pct", "ratio_min_water_in", "level_max_age_hours",
+              "below_ground_lapse_c_per_km"],
     "feed": ["regime_snow", "models"],
     "rap": ["lag_hours", "workers"],
     "patterns": ["box", "grid_deg", "first_hour", "step_hours", "max_hours", "recent_cycles", "inner", "models"],

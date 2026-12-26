@@ -127,6 +127,12 @@ jobs:
         id: report
         continue-on-error: true
         run: set -o pipefail; python scripts/model_report.py 2>&1 | tee -a "$LOG"
+      # The Plots page (owner 2026-12-25; plots.py): CWXE / CWX plumes, freezing level, snow ratio, snow per 6 h ->
+      # data/reports/plots.html (the viewer's /plots). Skipped by releases that don't have the script yet.
+      - name: Plots
+        id: plots
+        continue-on-error: true
+        run: set -o pipefail; if [ -f scripts/plots.py ]; then python scripts/plots.py 2>&1 | tee -a "$LOG"; fi
       # Verification gets its own step (owner, 2026-10-30: Storms got crowded). Releases from v1.7 write it in the
       # Storms step (data/reports/verified_latest.txt); older ones still print it there, so only a file written in
       # this pass (last 90 min) is shown.
@@ -150,7 +156,7 @@ jobs:
         run: |
           echo "----- steps: models ${{ steps.models.outcome }}, rederive ${{ steps.rederive.outcome }}, patterns ${{ steps.patterns.outcome }}, obs ${{ steps.obs.outcome }}," \
                "soundings ${{ steps.soundings.outcome }}, cwx ${{ steps.cwx.outcome }}, storms ${{ steps.storms.outcome }}," \
-               "report ${{ steps.report.outcome }}, feed ${{ steps.feed.outcome }}" >> "$LOG"
+               "report ${{ steps.report.outcome }}, plots ${{ steps.plots.outcome }}, feed ${{ steps.feed.outcome }}" >> "$LOG"
 
       - name: Save the archive to the bucket
         if: always() && steps.pull.outcome == 'success'   # never push a half-fetched archive
@@ -162,7 +168,7 @@ jobs:
           failed=""
           for s in "models:${{ steps.models.outcome }}" "rederive:${{ steps.rederive.outcome }}" "patterns:${{ steps.patterns.outcome }}" "obs:${{ steps.obs.outcome }}" \
                    "soundings:${{ steps.soundings.outcome }}" "cwx:${{ steps.cwx.outcome }}" "storms:${{ steps.storms.outcome }}" \
-                   "report:${{ steps.report.outcome }}" "feed:${{ steps.feed.outcome }}"; do
+                   "report:${{ steps.report.outcome }}" "plots:${{ steps.plots.outcome }}" "feed:${{ steps.feed.outcome }}"; do
             case "$s" in *:failure) failed="$failed ${s%%:*}";; esac
           done
           if [ -n "$failed" ]; then echo "Failed steps:$failed"; exit 1; fi

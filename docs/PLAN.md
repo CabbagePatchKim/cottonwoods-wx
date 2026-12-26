@@ -3,12 +3,10 @@
 Shown at the start of every Claude Code session by the SessionStart hook (scripts/collins_due.py). Update it as
 steps finish; keep it short.
 
-## STATUS 2026-12-25: v1.13.5 LIVE (12/23: CWX, NAM no longer pulled, Herbie subset fix); CWX season history in the
-## bucket. BUILT FOR v2.0.0 (owner 12/25 "lets do the plan as laid out"): CWXE (our ensemble), GEPS pull, AR path
-## points + path balloons (CLAUDE.md "CWXE" / "GEPS" / "AR PATH"). Release before the 12/29-31 storm (its watch note:
-## data/reports/watch_2026123018.md), then replay + push only CWXE runs / scores. NOT pushed before that release (old
-## code takes CWXE / GEPS for deterministic models). Owner 12/25 asks for PLOTS (plumes of CWXE members + mean for
-## water and snow, freezing level with spread, snow ratio, 6 h snow rates): next after this release, own design.
+## STATUS 2026-12-25: v2.0.0 RELEASED 12:42Z (CWXE, GEPS, AR path points + balloons). CHECK its first pass (14:50Z),
+## then replay + push only CWXE runs / scores (right after a pass ends). v2.1.0 RELEASED 12/25 (owner "approve"): PLOTS
+## page (own viewer tab /plots; plumes, freezing level, snow ratio with dry hatching + water strip, 6 h snowfall).
+## CHECK its first pass (step "plots" success, data/reports/plots.html); owner pastes cloud/viewer_worker.js into the Worker.
 ## THEN: dry-day backfill, backfill-trained CWX; lake-effect and Sierra AR predictors on it (LEARNING_PLAN layer 1).
 
 ## LEARNING MODEL PLAN (owner 2026-11-19): docs/LEARNING_PLAN.md (step 6 design; v0 + switches; GFS dryness check first)

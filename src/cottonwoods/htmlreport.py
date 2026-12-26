@@ -602,7 +602,9 @@ def guide_example(storms: pd.DataFrame | None, binned: pd.DataFrame | None, cfg:
 GUIDE_TERMS = ("bin", "median", "range", "since last runs", "ensembles wet", "middle half", "confidence", "freezing level",
                "snow level", "chances", "most likely bins", "guidance", "utah snow ensemble", "timeline", "snow starts",
                "peak", "vs runs", "start moved", "last runs", "observed at alta", "noaa alta", "12 h blocks", "rest", "wet/n",
-               "obs so far", "bin score", "check", "false alarm", "season tables", "balloons", "cwx", "cwxe", "geps")
+               "obs so far", "bin score", "check", "false alarm", "season tables", "balloons", "cwx", "cwxe", "geps",
+               "plots", "plume", "liquid water equivalent", "snow-to-liquid ratio", "6-hour snowfall",
+               "model terrain height", "extrapolated", "percentile")
 
 
 def guide_html(cfg: dict, now, storms: pd.DataFrame | None = None, binned: pd.DataFrame | None = None) -> str:
@@ -614,6 +616,7 @@ def guide_html(cfg: dict, now, storms: pd.DataFrame | None = None, binned: pd.Da
     and the tests check it."""
     v, sc, tc, cc, rc = cfg["verify"], cfg["storms"], cfg["trends"], cfg["html"]["confidence"], cfg["report"]
     ce = cfg["cwx"]["ensemble"]
+    pb = cfg["plots"]["band_pct"]
     hi, lo, ev, bs = cc["high"], cc["low"], v["event_swe_in"], v["bin_score"]
     pt, pns, cw = cfg["precip_type"], cfg.get("pns", {}), cfg["cwx"]
     day_end = (v["window_end_utc_hour"] + cfg["local_settings"]["standard_offset_hours"]) % 24   # 12 UTC -> 05 MST
@@ -732,10 +735,35 @@ def guide_html(cfg: dict, now, storms: pd.DataFrame | None = None, binned: pd.Da
                            "from 12/23 on is the honest test."),
             ("Freezing level", "Model vs SLC balloons (00z / 12z): average error (+ = model too warm), average miss, "
                                "balloon count; wet = precip observed.")]),
+        ("Plots", "charts of the newest CWXE and CWX runs, one section per point", [
+            ("Accumulated liquid water equivalent / snowfall (plumes)", f"Water equivalent (snowfall) from the newest CWXE run's start to "
+                                   f"{cfg['plots']['hours']} h after it. Thin lines = every CWXE member; bold = their "
+                                   f"mean; shaded = their {pb[0]}th–{pb[1]}th percentile at each time; orange = CWX (to "
+                                   f"{rc['deterministic_lead_hours']} h). The RRFS ensemble's members end at 60 h, so "
+                                   f"the band after that uses the other ensembles. Snow: every CWXE member uses CWX's "
+                                   f"snow per inch of water, so its spread is the water's, not the temperatures'."),
+            ("Freezing level (plots)", f"Height above sea level, every 6 h: the median of the deterministic models' newest runs and the RRFS "
+                                       f"ensemble members (runs up to {cfg['plots']['level_max_age_hours']} h older "
+                                       f"than the newest), bars = their {pb[0]}th–{pb[1]}th percentile; dashed = the point's "
+                                       f"elevation. GEFS / ENS / GEPS store no temperatures here, so they're not in "
+                                       f"it. Grey dotted = the model terrain height (median of the models' ground at the "
+                                       f"point): below it the models have no air, so a level there is EXTRAPOLATED from "
+                                       f"each model's 2 m temperature, warming "
+                                       f"{cfg['plots']['below_ground_lapse_c_per_km']:g} &deg;C per km going down "
+                                       f"(the numbers table counts them)."),
+            ("Snow-to-liquid ratio", f"Inches of snow per inch of water in each 6 h step with at least "
+                           f"{cfg['plots']['ratio_min_water_in']:g}\" water: CWX's (corrected, the dots) and the "
+                           f"raw models' {pb[0]}th–{pb[1]}th percentile (blue band, Kuchera uncorrected, ran high this season). "
+                           f"Steps drier than that in CWX are hatched (no ratio there: snow over almost no water is "
+                           f"noise). The strip under it is CWX's water equivalent per 6 h on the same time axis, so a "
+                           f"ratio span shows how wet it is. "
+                           f"A dashed line marks where CWX's run ends; after it only the raw models' range shows."),
+            ("6-hour snowfall", "CWX's snowfall in each 6 h step (bars). CWXE has 12 h blocks only (ENS has 12 h steps)."),
+            ("Numbers", "Each chart's values as a table, under the chart; hover or long-press a mark for its value.")]),
         ("Worked example", "the newest verified storm, start to finish", None),
     ]
     menu = " &middot; ".join(f"<a href='#g{i}'>{escape(t)}</a>" for i, (t, _, _) in enumerate(sections))
-    body = "".join(f"<h2 id='g{i}'>{escape(t)} <span class='muted'>({escape(sub)})</span></h2>"
+    body = "".join(f"<h2 id='g{i}'><span id='{t.lower().replace(' ', '-')}'></span>{escape(t)} <span class='muted'>({escape(sub)})</span></h2>"
                    + (_guide_table(rows) if rows is not None else guide_example(storms, binned, cfg))
                    for i, (t, sub, rows) in enumerate(sections))
     css = CSS + "dl{margin:4px 0 8px}dt{font-weight:600;margin-top:8px}dd{margin:2px 0 0 0}"

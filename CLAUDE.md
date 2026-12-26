@@ -144,6 +144,13 @@ Storms, verification, reports
   Reno / Elko balloons go to obs/sounding_path (Salt Lake's stay in obs/sounding). IVT over 850-500 mb, the same way
   for models and balloons. fields.WIND_LEVELS now 850/700/500 (all models); GDPS also gets rh 850/800 (RDPS doesn't:
   the slow server).
+- PLOTS PAGE (owner 2026-12-25; `plots.py`, `scripts/plots.py`, config plots, pass step "Plots" after Model report,
+  skipped by releases without the script): data/reports/plots.html = the viewer's /plots tab. Per point: CWXE water /
+  snow plumes (members, mean, 10-90% band) + CWX, freezing level (deterministic newest runs + RRFS ensemble members,
+  median + 10-90% bars, the point's elevation and the models' median ground; a level under a model's ground is
+  ESTIMATED from its 2 m temperature at plots.below_ground_lapse_c_per_km, owner's choice), snow ratio (CWX vs raw
+  models), CWX snow per 6 h. Hand-written inline SVG (no plotting library; the viewer's CSP allows no scripts and
+  only data: images), page colours light/dark, a numbers table under each chart. Guide section "Plots".
 Hand entries: data/manual/ (in git: new_snow.csv daily readings for verify.py) and data/entries/ (NOT in git,
 bucket-synced so the cloud sees them without a release: storm_totals.csv, e.g. Alta Collins storm totals the owner
 reads off the NWS page by eye, and collins_obs.npy/.csv: individual hourly + 12 h board readings, columns
@@ -180,7 +187,7 @@ To change it: edit the file, paste it into the Worker's code editor, Deploy). cl
 Cloudflare Worker "cwx-viewer", R2 binding BUCKET (read only), behind Cloudflare Access (email one-time PIN); the
 Worker ALSO verifies the Access JWT itself (ACCESS_TEAM_DOMAIN / ACCESS_AUD / ALLOWED_EMAILS; unset -> 403). Pages:
 passes (last pass's step results from the log's "===== " / "----- steps:" lines, problem lines, recent passes),
-storms HTML, verified / models / storms text, each pass's log. PRIVATE: shows Collins totals (record, never publish).
+storms HTML, verified / models / storms text, plots (from 12/25), each pass's log. PRIVATE: shows Collins totals (record, never publish).
 Reads only what the pass already saves; no pass change. Checks: tests/test_cloud_viewer.py (CI, in step with pass.yml)
 and `node tests/viewer_worker_check.mjs` (local, fake bucket from data/, real RS256 tokens, 8 rejected-login cases).
 Observation clients (`obs/`): `snotel.py` (AWDB), `synoptic.py` (CLN, needs token), `ghcn.py` (NOAA coop),
