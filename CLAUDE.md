@@ -269,14 +269,15 @@ Running live, TWO places for now (side-by-side check before cutover):
   Battery rules turned OFF 2026-10-27 (tasks start and keep running on battery): the 20:30 pass died when the charger
   was unplugged at 21:01 (StopIfGoingOnBatteries closed the headless console; later steps exit 0xC0000142).
   "Run after a missed start" stays on, so a pass runs when the laptop is opened after missing one.
-- CLOUD: GitHub Actions github.com/CabbagePatchKim/cottonwoods-wx (PUBLIC), .github/workflows/pass.yml every 3 h at
-  :45 UTC, runs the newest approved tag. Archive in Cloudflare R2 bucket; log in bucket
+- CLOUD: GitHub Actions github.com/CabbagePatchKim/cottonwoods-wx (PUBLIC), .github/workflows/pass.yml 4 a day at
+  03:15/09:15/15:15/21:15 UTC (owner 2026-12-25: one pass per cycle, after every model's run of it is posted; was 3-hourly), runs the newest approved tag. Archive in Cloudflare R2 bucket; log in bucket
   data/logs/cloud/models_YYYY-MM.log. Publishes the feed (CWX_PUBLISH=1 set only there).
   Runs so far: #1-4 manual (10/27-28), #5 schedule 08:58Z (first v1.1, green), #6 schedule 17:23Z (16:45 slot,
   38 min late, v1.1, green). Both v1.1 runs failed IFS (Herbie 2026.10 bug, fixed in v1.2/v1.3). No pass has run
   v1.2; the next one (20:45Z slot or Worker 20:50Z) runs v1.3 directly.
 - WORKER IS THE ONLY TRIGGER (owner 2026-10-29, live from main): pass.yml has no `schedule:` and no gate job any
-  more; the Cloudflare Worker dispatches at :50 after 02/05/.../23Z. Why: over 10/29 GitHub's schedule dropped ~half
+  more; the Cloudflare Worker dispatches at 03:15/09:15/15:15/21:15Z (was :50 after 02/05/.../23Z until 12/25;
+  cwx.pass_after_cycle_hours 3.25 = the replay's cutoff, kept in step by test_cloud_trigger.py). Why: over 10/29 GitHub's schedule dropped ~half
   its slots and ran the rest 0 min to 2 h 48 min late; a late run > 40 min after the Worker's (22:00Z) was a wasted
   extra pass. The Worker itself is unchanged (its repo copy's comments updated; no redeploy needed). If the Worker
   fails, no pass runs: check its Logs tab, or press "Run workflow" by hand.

@@ -239,6 +239,9 @@ cwx:
   canyons: {alta: lcc, snowbird: lcc, solitude: bcc, brighton: bcc, solitude_snotel: bcc, brighton_snotel: bcc,
             park_city: back}
   step_hours: 6                                 # CWX steps (UTC 00/06/12/18), out to report.deterministic_lead_hours
+  pass_after_cycle_hours: 3.25                  # the pass in each 6 h cycle starts this long after it (Worker 03:15,
+                                                # 09:15, 15:15, 21:15Z; owner 2026-12-25): the replay builds each cycle
+                                                # with what was posted by then (tests/test_cloud_trigger.py checks)
   lead_bands_hours: [24, 72, 168]               # water multipliers and weights per band: 0-24 h, 1-3 d, 3-7 d
   max_input_age_hours: 12                       # a base run older than this at the CWX cycle is left out
   verified_delay_hours: 12                      # a storm counts for fitting this long after its observed end
@@ -487,7 +490,7 @@ storms:
   report_verified_days: 10 # the storm report lists storms verified in the last this-many days
   collins_page_hours: 48   # the NWS Collins page (CLN timeseries) shows only this far back; the session reminder
                            # (scripts/collins_due.py) warns while a storm is recent if the Worker's hours are late:
-  collins_worker_late_hours: 15  # newest Collins hour older than this = late (Worker renders every 6 h, passes every 3 h)
+  collins_worker_late_hours: 15  # newest Collins hour older than this = late (Worker renders every 6 h, passes every 6 h)
   collins_max_missing_hours: 0   # a Collins storm total missing more of the window's hours than this (Worker outage,
                                  # or hours not fetched yet) yields to the NWS statement / hand total (owner 2026-11-17;
                                  # storms.observed_snow). A gap loses that hour's water; snow mostly carries to the next

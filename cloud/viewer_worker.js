@@ -32,7 +32,7 @@ const PASS_MARK = "===== ";                        // pass.yml: first line of ev
 const STEPS_MARK = "----- steps: ";                // pass.yml: "Log the step results", last line of a pass
 const LOG_TAIL_BYTES = 500000;                     // ~13 passes of ~37 KB; the month's file reaches ~8 MB
 const PASSES_SHOWN = 12;
-const STALE_HOURS = 4;                             // the Worker trigger runs a pass every 3 h
+const STALE_HOURS = 7;                             // the Worker trigger runs a pass every 6 h
 const TZ = "America/Denver";
 // A real failure, not a pass summary like "0 failed, 3 skipped after 4 failed tries"
 const PROBLEM = /(FAILED|Traceback|Error\b|error:|Exception|HTTP [45]\d\d|timed out|\b[1-9]\d* (of \d+ )?(files )?failed(?! tries))/;

@@ -298,3 +298,28 @@ def test_utah_snow_ensemble_percentiles_over_the_storm_are_shown_as_approximate(
     html = htmlreport.use_html(st, (pd.Timestamp("2026-11-01 12:00"), df), cfg, "Alta")
     assert "APPROXIMATE" in html and "6.0&quot;" in html and 'class="bin"' in html
     assert htmlreport.use_html(st, (None, pd.DataFrame()), cfg, "Alta") == ""
+
+
+def test_summary_shows_the_models_mean_and_cwx_from_its_newest_run_covering_a_storm_under_way():
+    # owner 2026-12-25: the mean, so "since last runs" (mean of each model's change) is how far it moved; CWX went
+    # "-" once the storm began (its newest run starts after it): show its newest run covering the whole storm
+    from cottonwoods.report import storm_models
+    cfg = make_cfg()
+    st = pd.Series({"storm_id": "x", "point": "alta", "fc_start": S, "fc_end": E, "defining_model": "GFS",
+                    "defining_init": pd.Timestamp("2026-11-01 00:00")})
+    late = pd.Timestamp(S) + pd.Timedelta(hours=6)                      # CWX's newest run: after the storm began
+    fc = pd.concat([_run("GFS", "2026-11-01 00:00", qpf=1.0), _run("IFS", "2026-11-01 00:00", qpf=1.0),
+                    _run("GDPS", "2026-11-01 00:00", qpf=4.0),
+                    _run("CWX", "2026-11-01 00:00", qpf=2.0), _run("CWX", late, qpf=9.0)], ignore_index=True)
+    models = storm_models(st, fc, cfg)
+    row = htmlreport.resort_rows(models, {}, cfg, htmlreport.cwx_whole_storm(st, fc, cfg))[0]
+    gfs = next(r for r in models if r["model"] == "GFS")["points"]["alta"]["snow_in"]
+    assert row[2] == f'{gfs * 2:.1f}"'                                   # mean of 1x, 1x, 4x = 2x GFS (median: 1x)
+    assert f'{gfs * 2:.1f}"' in row[3] and "11/01 00z" in row[3]         # CWX 2x from its 00z run, run time shown
+    assert htmlreport.cwx_whole_storm(st, fc[fc["model"] != "CWX"], cfg) is None
+
+
+def test_summary_range_shows_tenths_and_names_the_models_at_each_end():
+    # owner 2026-12-25: "1-7"" read like a bin and hid IFS 0.8" vs 1.6"
+    assert htmlreport._range([("IFS", 0.84), ("RDPS", 6.8), ("GFS", 2.4)]) == (
+        '<span title="IFS 0.8&quot; (lowest) … RDPS 6.8&quot; (highest)">0.8–6.8"</span>')

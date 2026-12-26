@@ -93,8 +93,8 @@ fe = pd.concat([keep(load_forecasts(cfg, models=[m], start=start - pd.Timedelta(
 cycles = pd.date_range(start, now.floor(step), freq=step)
 made = [0, 0]
 for i, cyc in enumerate(cycles):
-    # the last pass of a cycle runs ~5 h 50 min after it (Worker: :50 after 02/05/.../23Z), never after now
-    a, b = make(fc, fe, cyc, min(cyc + step - pd.Timedelta(minutes=10), now), quiet=True)
+    # each cycle's one pass runs cwx.pass_after_cycle_hours after it (Worker 03:15 / 09:15 / ...Z), never after now
+    a, b = make(fc, fe, cyc, min(cyc + c["pass_after_cycle_hours"] * pd.Timedelta(hours=1), now), quiet=True)
     made[0], made[1] = made[0] + a, made[1] + b
     if i % 40 == 0:
         print(f"[cwx] replay {cyc:%Y-%m-%d %H}z ({i + 1}/{len(cycles)})", flush=True)

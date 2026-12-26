@@ -4,8 +4,8 @@ Internal only: never the feed.
 
 Per storm still ahead or under way, summary first:
   header      window, length, the run that set it, flow / modes / parts
-  per resort  the owner's bin (lowest bin containing the median), median and range of the deterministic runs covering
-              the whole storm, change vs each model's previous runs, ensemble wet share, confidence (html.confidence)
+  per resort  the owner's bin (lowest bin containing the mean), MEAN (owner 2026-12-25; was median) and range of the
+              deterministic runs covering the whole storm, the mean of each model's change vs its previous runs, CWX, ensemble wet share, confidence (html.confidence)
   changes     one sentence: what moved at storms.block_point (models' snow and ensembles' mean water, runs named)
   chances     probs.py, UNCALIBRATED: ensemble water thresholds and snow bins, the time-lagged high-res set
   levels      freezing and snow level at storms.block_point by 12 h block, per model and their median, and how they move
@@ -155,13 +155,29 @@ def ensemble_confidence(es: dict, ccfg: dict) -> tuple[str, str]:
     return "high", "ensembles agree"
 
 
-def resort_rows(models: list[dict], tr: dict[str, list[dict]], cfg: dict) -> list[list[str]]:
-    """The per-resort summary rows (see the module notes); tr = trends.model_trends per point."""
+def cwx_whole_storm(st, fc: pd.DataFrame, cfg: dict) -> tuple | None:
+    """(init, {point: snow}) of the newest CWX run covering the whole storm, for a storm under way: CWX is remade
+    every cycle, so its newest run soon starts after the storm does (owner 2026-12-25: CWX went "-" mid-storm)."""
+    from .windows import window_total, within_lead
+    g = fc[fc["model"] == "CWX"] if not fc.empty else fc
+    for init in sorted(g["init"].unique(), reverse=True) if not g.empty else []:
+        r = within_lead(g[g["init"] == init], cfg["storms"]["max_lead_hours"])
+        if len(r) and r["valid_start"].min() <= st.fc_start and r["valid_end"].max() >= st.fc_end:
+            return pd.Timestamp(init), {p: window_total(r[r["point"] == p], st.fc_start, st.fc_end, "snow_in")
+                                        for p in cfg["points"] if (r["point"] == p).any()}
+    return None
+
+
+def resort_rows(models: list[dict], tr: dict[str, list[dict]], cfg: dict, cwx_full: tuple | None = None
+                ) -> list[list[str]]:
+    """The per-resort summary rows (see the module notes); tr = trends.model_trends per point; cwx_full =
+    cwx_whole_storm, used when CWX's newest run doesn't cover the whole storm (its run time shown)."""
     rows, steady = [], cfg["trends"]["steady_in"]
     for p in cfg["points"]:
-        snow = [_snow(r["points"][p]) for r in models
-                if r.get("kind") == "deterministic" and not r["ensemble"] and r["full"] and r["points"].get(p)]
-        snow = [x for x in snow if pd.notna(x)]
+        named = [(r["model"], _snow(r["points"][p])) for r in models
+                 if r.get("kind") == "deterministic" and not r["ensemble"] and r["full"] and r["points"].get(p)]
+        named = [(m, x) for m, x in named if pd.notna(x)]
+        snow = [x for _, x in named]
         ens = [(r["model"], r["points"][p]) for r in models if r["ensemble"] and r.get("kind") != "ours" and r["full"]
                and r["points"].get(p)]                 # the raw ensembles (CWXE, ours, is not one of them)
         wet = float(np.mean([c["members_wet"] / c["members"] for _, c in ens])) if ens else np.nan   # whole storm only
@@ -169,21 +185,36 @@ def resort_rows(models: list[dict], tr: dict[str, list[dict]], cfg: dict) -> lis
         changes = [m["change"]["snow_in"] for m in tr.get(p, []) if m["change"]]
         own = next((_snow(r["points"][p]) for r in models if r.get("kind") == "ours" and not r["ensemble"] and r["full"]
                     and r["points"].get(p)), np.nan)        # CWX, ours (cwx.py): beside the models, not in them
-        ours = '<span class="muted">-</span>' if pd.isna(own) else f"{_bin(own, cfg['verify'])} {own:.1f}\""
+        tag = ""
+        if pd.isna(own) and cwx_full and pd.notna(cwx_full[1].get(p, np.nan)):
+            own, tag = cwx_full[1][p], f' <span class="note">({timefmt.cycle(cwx_full[0])})</span>'
+        ours = '<span class="muted">-</span>' if pd.isna(own) else f"{_bin(own, cfg['verify'])} {own:.1f}\"{tag}"
         if snow:
-            med = float(np.median(snow))
+            # MEAN, not median (owner 2026-12-25): with the change below = the mean of each model's change, the two
+            # columns agree (the mean of the changes is how far the models' mean moved); a median's don't
+            med = float(np.mean(snow))
             spread = (max(snow) - min(snow)) / max(med, 1.0)
+            moved = _delta(float(np.mean(changes)) if changes else None, steady) + (
+                f' <span class="note">({len(changes)} of {len(snow)})</span>' if 0 < len(changes) < len(snow) else "")
             if es:
                 conf, why = ensemble_confidence(es, cfg["html"]["confidence"])
             else:
                 conf, why = confidence(spread, wet, cfg["html"]["confidence"]), "models only"
-            cells = [_bin(med, cfg["verify"]), f"{med:.1f}\"", ours, f"{min(snow):.0f}-{max(snow):.0f}\"", str(len(snow)),
-                     _delta(float(np.median(changes)) if changes else None, steady), _pct(wet), _middle(es),
+            cells = [_bin(med, cfg["verify"]), f"{med:.1f}\"", ours, _range(named), str(len(snow)),
+                     moved, _pct(wet), _middle(es),
                      f'<span class="conf-{conf}">{conf}</span> <span class="note">{escape(why)}</span>']
         else:
             cells = ['<span class="muted">-</span>', "-", ours, "-", "0", "-", _pct(wet), _middle(es), "-"]
         rows.append([escape(_name(p, cfg))] + cells)
     return rows
+
+
+def _range(named: list[tuple[str, float]]) -> str:
+    """The models' lowest-highest snow to 0.1" (owner 2026-12-25: whole inches read like a bin and hid 0.8 vs 1.6),
+    the models at each end on hover / long-press."""
+    lo, hi = min(named, key=lambda mx: mx[1]), max(named, key=lambda mx: mx[1])
+    tip = f'{lo[0]} {lo[1]:.1f}" (lowest) … {hi[0]} {hi[1]:.1f}" (highest)'
+    return f'<span title="{escape(tip)}">{lo[1]:.1f}–{hi[1]:.1f}"</span>'
 
 
 def _middle(es: dict | None) -> str:
@@ -193,7 +224,8 @@ def _middle(es: dict | None) -> str:
 
 def summary_note(cfg: dict) -> str:
     """One line under the summary; the full definitions are on the Guide page (guide_html)."""
-    return (f"Median and range: deterministic models covering the whole storm; CWX = ours, not in them. Ensembles wet: members with "
+    return (f"Mean and range: deterministic models covering the whole storm; since last runs: how far that mean moved. "
+            f"CWX = ours, not in them. Ensembles wet: members with "
             f"&ge; {cfg['verify']['event_swe_in']:.2f}\" water; middle half: their storm water, 25th-75th percentile. "
             f"Confidence comes from the ensembles: <a href='{GUIDE}'>Guide</a>.")
 
@@ -213,11 +245,11 @@ def changes_sentence(tr: list[dict], ens: list[dict], label: str, cfg: dict) -> 
         return "up" if x >= steady else "down" if x <= -steady else "same"
     parts = []
     if ch:
-        med = float(np.median([c["snow_in"] for _, c in ch]))
+        med = float(np.mean([c["snow_in"] for _, c in ch]))
         parts.append(f"models {word(med, tc['steady_in'])} ({med:+.1f}\": "
                      + ", ".join(f"{escape(name)} {c['snow_in']:+.1f}" for name, c in ch) + ")")
     if ec:
-        med = float(np.median([c["water_in"] for _, c in ec]))
+        med = float(np.mean([c["water_in"] for _, c in ec]))
         parts.append(f"ensemble water {word(med, tc['steady_water_in'])} ("
                      + ", ".join(f"{escape(name)} {c['water_in']:+.2f}\"" for name, c in ec) + ")")
     on = [c["onset_h"] for _, c in ch if c["onset_h"] is not None]
@@ -454,9 +486,9 @@ def storm_html(st, fc: pd.DataFrame, cfg: dict, use=None) -> str:
             f"{escape(str(st.defining_model))} {escape(timefmt.run(st.defining_init))}</p>{notes}")
     if not models:
         return head + "<p>No model reaches this storm yet.</p>"
-    summary = _table(["", "bin", "median", "CWX", "range", "models", "since last runs", "ensembles wet",
+    summary = _table(["", "bin", "mean", "CWX", "range", "models", "since last runs", "ensembles wet",
                       "ens. water middle half", "confidence"],
-                     resort_rows(models, tr, cfg))
+                     resort_rows(models, tr, cfg, cwx_whole_storm(st, fc, cfg)))
     return (head + summary
             + "<p class='note'>" + summary_note(cfg) + "</p>"
             + f"<div class='changes'>{changes_sentence(tr[bp], ens, label, cfg)}</div>"
@@ -578,7 +610,7 @@ def guide_example(storms: pd.DataFrame | None, binned: pd.DataFrame | None, cfg:
     last = last[last["fc_snow_in"].notna()].sort_values("model", key=lambda c: c.map(model_rank))
     r0, v, label = last.iloc[0], cfg["verify"], _name(st.point, cfg)
     steps = [
-        ("1. Forecast", f"On the <b>Storms</b> page while it was ahead: each model's snow, the bin of their median "
+        ("1. Forecast", f"On the <b>Storms</b> page while it was ahead: each model's snow, the bin of their mean "
                         f"and the confidence. Its last forecast window was "
                         f"{escape(timefmt.clock(st.fc_start, weekday=True))} &ndash; "
                         f"{escape(timefmt.clock(st.fc_end, weekday=True))}, the longest wet stretch, set by "
@@ -599,7 +631,7 @@ def guide_example(storms: pd.DataFrame | None, binned: pd.DataFrame | None, cfg:
 
 
 # Every term a page shows that the Guide must explain (tests/test_htmlreport.py fails when a page gains one it lacks).
-GUIDE_TERMS = ("bin", "median", "range", "since last runs", "ensembles wet", "middle half", "confidence", "freezing level",
+GUIDE_TERMS = ("bin", "mean", "median", "range", "since last runs", "ensembles wet", "middle half", "confidence", "freezing level",
                "snow level", "chances", "most likely bins", "guidance", "utah snow ensemble", "timeline", "snow starts",
                "peak", "vs runs", "start moved", "last runs", "observed at alta", "noaa alta", "12 h blocks", "rest", "wet/n",
                "obs so far", "bin score", "check", "false alarm", "season tables", "balloons", "cwx", "cwxe", "geps",
@@ -622,10 +654,10 @@ def guide_html(cfg: dict, now, storms: pd.DataFrame | None = None, binned: pd.Da
     day_end = (v["window_end_utc_hour"] + cfg["local_settings"]["standard_offset_hours"]) % 24   # 12 UTC -> 05 MST
     sections = [
         ("Passes and Log", "the viewer's home page", [
-            ("Last pass", "The newest cloud pass (one every 3 h): when, which code version, each step ok or failed."),
+            ("Last pass", "The newest cloud pass (4 a day: 03:15, 09:15, 15:15, 21:15 UTC, once each model cycle is posted): when, which code version, each step ok or failed."),
             ("Problem lines", "Lines in that pass's log that look like errors; open them to read. The Log page shows a "
                               "whole pass, problem lines highlighted."),
-            ("No pass for N h", "Nothing ran for over 4 h: the trigger or GitHub Actions needs a look."),
+            ("No pass for N h", "Nothing ran for over 7 h: the trigger or GitHub Actions needs a look."),
             ("Reports", "When each page below was last saved by a pass.")]),
         ("Storms", "storms ahead or under way at Alta and the other points", [
             ("Window", f"The longest wet stretch in any deterministic model's newest run (wet = at least "
@@ -633,9 +665,12 @@ def guide_html(cfg: dict, now, storms: pd.DataFrame | None = None, binned: pd.Da
                        f"is deliberately wide and often starts before the snow: for timing use <b>snow starts</b>."),
             ("Parts / flow", f"Parts = pieces split by {sc['subperiod_gap_hours']} h or more dry. Flow = 700 mb wind and "
                              f"temperature band over the storm, weighted by precip."),
-            ("Bin", "Your snow bin holding the median: the lowest bin that contains it."),
-            ("Median / range / models", "Of the deterministic models whose newest run covers the whole storm; snow "
-                                        "regime-adjusted where factors exist."),
+            ("Bin", "Your snow bin holding the mean: the lowest bin that contains it."),
+            ("Mean / range / models", "Of the deterministic models whose newest run covers the whole storm; snow "
+                                      "regime-adjusted where factors exist. The mean, not the median: with few models a "
+                                      "median jumps from one model to another, and the mean moves by exactly the "
+                                      "<b>since last runs</b> change. Range = lowest to highest model, to "
+                                      "0.1\"; hover or long-press it for which models those are."),
             ("CWX", f"Our own forecast (v0, rolling): the newest run of {', '.join(cw['models'])}, each one's water "
                     f"scaled by what verified storms showed for that model, lead time (bands to "
                     f"{', '.join(str(h) for h in cw['lead_bands_hours'])} h), canyon and forecast flow, and its snow by a "
@@ -643,7 +678,9 @@ def guide_html(cfg: dict, now, storms: pd.DataFrame | None = None, binned: pd.Da
                     f"erred least (one vote per family). Only storms verified at least {cw['verified_delay_hours']} h "
                     f"before a run teach it; with few storms it stays close to the plain models (limits "
                     f"x{cw['water_cap'][0]:g}-x{cw['water_cap'][1]:g} water, x{cw['slr_cap'][0]:g}-x{cw['slr_cap'][1]:g} "
-                    f"snow ratio). Shown with its bin, never in the median or the window; scored like a model."),
+                    f"snow ratio). Shown with its bin, never in the mean or the window; scored like a model. CWX is remade every "
+                    f"cycle, so once a storm is under way its newest run starts too late: the summary then shows its "
+                    f"newest run covering the whole storm, with that run's time."),
             ("CWXE", f"Our ensemble (v0): {ce['per_family']} whole members from each of "
                      f"{', '.join(ce['parents'])} (one vote each, whatever its size; the RRFS ensemble only to its "
                      f"60 h), each member's water corrected like CWX (its own multiplier from verified storms, else "
@@ -653,9 +690,11 @@ def guide_html(cfg: dict, now, storms: pd.DataFrame | None = None, binned: pd.Da
                      f"of the ensembles, never in their confidence; scored like an ensemble."),
             ("GEPS", "The Canadian ensemble (CMCE): 21 members, 00 / 12z, precip only (snow from GDPS's ratio, like "
                      "GEFS from GFS and ENS from IFS)."),
-            ("Since last runs", f"Median change of each model's snow: its newest run vs the mean of up to "
-                                f"{tc['baseline_runs']} runs before it, all covering the whole storm (one jumpy run "
-                                f"can't swing it alone); under {tc['steady_in']:g}\" = &asymp; steady. The sentence under "
+            ("Since last runs", f"Mean change of each model's snow: its newest run vs the mean of up to "
+                                f"{tc['baseline_runs']} runs before it (one jumpy run can't swing a model alone), all "
+                                f"covering the whole storm = how far the models' mean moved. \"(1 of 3)\" = only that "
+                                f"many models have earlier runs to compare (a model just reaching the storm has none); "
+                                f"under {tc['steady_in']:g}\" = &asymp; steady. The sentence under "
                                 f"the table adds each ensemble's mean water, compared the same way (under "
                                 f"{tc['steady_water_in']:g}\" = steady); the timeline table names the runs compared."),
             ("Ensembles wet", f"Share of members with at least {ev:.2f}\" water over the storm, each ensemble weighted "

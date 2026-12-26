@@ -6,8 +6,23 @@ WORKER = (ROOT / "cloud/trigger_worker.js").read_text()
 PASS = (ROOT / ".github/workflows/pass.yml").read_text()
 
 
-def test_worker_fires_every_three_hours_at_ten_to():
-    assert 'const CRON = "50 2,5,8,11,14,17,20,23 * * *"' in WORKER
+def test_worker_fires_four_times_a_day_after_each_cycle_is_posted():
+    assert 'const CRON = "15 3,9,15,21 * * *"' in WORKER
+
+
+def test_cwx_replay_assumes_the_workers_pass_time():
+    import re
+    from cottonwoods.config import load_config
+    from cottonwoods.models.registry import REGISTRY, retired_by
+    cfg = load_config()
+    minute, hours = re.search(r'const CRON = "(\d+) ([\d,]+) ', WORKER).groups()
+    step = cfg["cwx"]["step_hours"]
+    after = {(int(h) % step) + int(minute) / 60 for h in hours.split(",")}
+    assert after == {cfg["cwx"]["pass_after_cycle_hours"]}           # one pass per CWX cycle, same offset in each
+    # every archived model's run of the cycle before is posted by then (owner: "all 00z runs before the pass")
+    for m in cfg["archive"]["models"]:
+        if not retired_by(m, cfg, "2026-12-25"):
+            assert REGISTRY[m].lag_hours <= step + cfg["cwx"]["pass_after_cycle_hours"], m
 
 
 def test_worker_dispatches_this_workflow_and_github_schedule_is_gone():

@@ -1,4 +1,4 @@
-# The scheduled pass, on GitHub's machines instead of the laptop: every 3 hours, fetch the archive from the R2
+# The scheduled pass, on GitHub's machines instead of the laptop: 4 times a day, fetch the archive from the R2
 # bucket, archive every new model run + observations + soundings, track storms, write reports and the website feed,
 # then save the archive back to the bucket.
 #
@@ -11,9 +11,9 @@ name: model pass
 
 on:
   # ONLY TRIGGER (owner, 2026-10-29): the Cloudflare Worker (cloud/trigger_worker.js) presses "Run workflow" at
-  # 02:50, 05:50, ... 23:50 UTC. GitHub's own schedule was removed: it dropped about half its slots and ran the rest
+  # 03:15, 09:15, 15:15, 21:15 UTC (owner 2026-12-25; was every 3 h at :50). GitHub's own schedule was removed: it dropped about half its slots and ran the rest
   # 0 min to ~3 h late (10/29), and a late run more than 40 min after the Worker's became a wasted extra pass.
-  # :50: HRRR/NAM post ~2.5 h and GFS/GDPS ~5.5 h after init, so earlier passes often just missed them.
+  # 9 h 15 min after each cycle: every model's run of it is posted (HRRR ~2.5 h, GFS ~5.5 h, IFS ~8 h, ENS ~9 h).
   workflow_dispatch: {}          # the Worker, and the "Run workflow" button
 
 concurrency:

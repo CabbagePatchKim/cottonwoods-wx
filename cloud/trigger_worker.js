@@ -1,6 +1,6 @@
 // Cloudflare Worker that starts the GitHub Actions model pass on time: the ONLY trigger (owner, 2026-10-29).
 // GitHub's own schedule dropped about half its slots and ran the rest up to ~3 h late, so it was removed from
-// pass.yml. This presses the workflow's "Run workflow" button every 3 hours; if a pass is already queued or
+// pass.yml. This presses the workflow's "Run workflow" button 4 times a day; if a pass is already queued or
 // running, or started in the last 30 min (e.g. one started by hand), it does nothing.
 //
 // Set up in the Cloudflare dashboard (no build step; paste this file):
@@ -11,7 +11,10 @@
 //   Settings -> Domains & Routes: the workers.dev URL can be disabled; this Worker only runs on its schedule.
 // Logs: the Worker's "Logs" tab (or Observability) shows one line per trigger.
 
-const CRON = "50 2,5,8,11,14,17,20,23 * * *";   // every 3 h at :50 UTC
+// 4 passes a day, one per model cycle (owner 2026-12-25): 03:15, 09:15, 15:15, 21:15 UTC = 9 h 15 min after
+// 18/00/06/12z, once every model's run of that cycle is posted (the slowest, ECMWF ENS, ~9 h after init).
+// Keep config cwx.pass_after_cycle_hours in step (tests/test_cloud_trigger.py checks).
+const CRON = "15 3,9,15,21 * * *";
 const REPO = "CabbagePatchKim/cottonwoods-wx";
 const WORKFLOW = "pass.yml";
 const RECENT_MINUTES = 30;

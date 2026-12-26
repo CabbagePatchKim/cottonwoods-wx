@@ -505,12 +505,12 @@ def storm_trend_lines(st, fc: pd.DataFrame, cfg: dict) -> list[str]:
         if not ch:
             rows.append((v.get("label", p), "-", "-", "-", ens))
             continue
-        med, up, down = float(np.median(ch)), sum(c >= steady for c in ch), sum(c <= -steady for c in ch)
+        med, up, down = float(np.mean(ch)), sum(c >= steady for c in ch), sum(c <= -steady for c in ch)   # mean: HTML too
         word = "UP" if med >= steady else "DOWN" if med <= -steady else "SAME"
         rows.append((v.get("label", p), word, f"{med:+.1f}\"", f"{up} / {down} / {len(ch) - up - down}", ens))
     w = max(len(r[0]) for r in rows)
     return ([f"    trend: storm snow, each model's newest run vs the mean of its last {nb} runs before it (only runs "
-             f"covering the whole storm; median change; SAME = under {steady:g}\" either way); ensembles: change in "
+             f"covering the whole storm; mean change; SAME = under {steady:g}\" either way); ensembles: change in "
              f"members' mean water, same comparison",
              f"{'point':<{w}}  trend  change  models up / down / same  ensembles (mean water)"]
             + [f"{a:<{w}}  {b:<5}  {c:>6}  {d:<23}  {e}" for a, b, c, d, e in rows]

@@ -905,7 +905,7 @@ def test_storm_section_ends_with_each_points_snow_trend_since_the_previous_runs(
         return pd.DataFrame({"model": model, "init": pd.Timestamp(init), "point": "alta", "member": np.nan,
                              "lead_hr": 1, "valid_start": vs, "valid_end": vs + pd.Timedelta(hours=1),
                              "qpf_mm": np.where(inside, 2.0, 0.0), "snow_in": np.where(inside, snow_per_hour, 0.0)})
-    # 12 storm hours: GFS 6 -> 9.6" (up), IFS 6 -> 6.6" (same), GDPS 6 -> 3.6" (down); median +0.6" = SAME
+    # 12 storm hours: GFS 6 -> 9.6" (up), IFS 6 -> 6.6" (same), GDPS 6 -> 3.6" (down); mean +0.6" = SAME
     fc = pd.concat([run("GFS", "2026-11-10 00:00", 0.5), run("GFS", "2026-11-10 06:00", 0.8),
                     run("IFS", "2026-11-10 00:00", 0.5), run("IFS", "2026-11-10 06:00", 0.55),
                     run("GDPS", "2026-11-10 00:00", 0.5), run("GDPS", "2026-11-10 12:00", 0.3)])
@@ -915,7 +915,7 @@ def test_storm_section_ends_with_each_points_snow_trend_since_the_previous_runs(
     assert "SAME" in alta and '+0.6"' in alta and "1 / 1 / 1" in alta
     up = pd.concat([fc[fc["model"] != "IFS"], run("IFS", "2026-11-10 00:00", 0.5), run("IFS", "2026-11-10 06:00", 0.9)])
     alta = next(ln for ln in storm_trend_lines(st, up, cfg) if ln.startswith("alta"))
-    assert "UP" in alta and '+3.6"' in alta and "2 / 1 / 0" in alta
+    assert "UP" in alta and '+2.0"' in alta and "2 / 1 / 0" in alta          # mean of +3.6, +4.8, -2.4 (owner 12/25)
     snowbird = next(ln for ln in storm_trend_lines(st, fc, cfg) if ln.startswith("snowbird"))
     assert snowbird.split()[1:] == ["-", "-", "-", "-"]                     # no runs there: nothing to compare
 
