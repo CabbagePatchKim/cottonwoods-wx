@@ -30,13 +30,16 @@ def _det(model, qpf, snow=None, init=T0, fz_m=None, zg_m=2800.0, step=6):
     return d
 
 
-def test_plume_accumulates_each_member_and_leaves_short_members_out_past_their_end():
+def test_plume_accumulates_each_member_and_continues_short_members_at_the_others_rate():
     pl = plots.plume(_ens({0: [25.4, 25.4, 0.0], 1: [0.0, 25.4, 25.4], 2: [25.4]}), "alta", "qpf_mm", (10, 90))
     assert pl["t"][0] == T0 and len(pl["t"]) == 4
     assert np.allclose(pl["members"][0], [0, 1, 2, 2]) and np.allclose(pl["members"][1], [0, 0, 1, 2])
     assert np.isnan(pl["members"][2][2])                       # member 2 (RRFS-like) ends after 12 h
     assert list(pl["n"]) == [3, 3, 2, 2]
-    assert abs(pl["mean"][1] - 2 / 3) < 1e-9 and abs(pl["mean"][3] - 2.0) < 1e-9   # the rest only
+    # member 2 goes on at the others' average step (+1, then +0.5) in the statistics: 2, 2.5 (owner 12/26: the mean
+    # fell when a wetter family ended)
+    assert abs(pl["mean"][1] - 2 / 3) < 1e-9 and abs(pl["mean"][3] - 6.5 / 3) < 1e-9
+    assert all(np.diff(pl["mean"]) >= 0) and all(np.diff(pl["hi"]) >= 0) and all(np.diff(pl["lo"]) >= 0)
     assert plots.plume(_ens({0: [1.0]}), "snowbird", "qpf_mm", (10, 90)) is None
     t, v = plots.accum(_det("CWX", [25.4, 0.0, 12.7]), "alta", "qpf_mm")
     assert t[0] == T0 and np.allclose(v, [0, 1, 1, 1.5])
@@ -89,3 +92,12 @@ def test_the_pass_writes_the_plots_page_and_the_viewer_shows_it():
     w = (root / "cloud/viewer_worker.js").read_text(encoding="utf-8")
     assert '"/plots": "data/reports/plots.html"' in w and '["/plots", "Plots"]' in w and '"/plots"' in w[
         w.index("const HTML_PAGES"):w.index("const LOG_PREFIX")]
+
+
+def test_geps_reaches_the_ensembles_end_from_a_run_twelve_hours_older():
+    # owner 2026-12-26: CWXE 00z used GEPS 12z, which ended 12 h before the plots' 240 h
+    from datetime import datetime
+    from cottonwoods.models.registry import REGISTRY
+    cfg = make_cfg()
+    fxx = REGISTRY["GEPS"].fxx_list(datetime(2026, 12, 25, 12), cfg)
+    assert max(fxx) >= cfg["report"]["ensemble_lead_hours"] + 12 and fxx[:2] == [6, 12]

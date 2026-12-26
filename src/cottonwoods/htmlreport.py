@@ -778,8 +778,10 @@ def guide_html(cfg: dict, now, storms: pd.DataFrame | None = None, binned: pd.Da
             ("Accumulated liquid water equivalent / snowfall (plumes)", f"Water equivalent (snowfall) from the newest CWXE run's start to "
                                    f"{cfg['plots']['hours']} h after it. Thin lines = every CWXE member; bold = their "
                                    f"mean; shaded = their {pb[0]}th–{pb[1]}th percentile at each time; orange = CWX (to "
-                                   f"{rc['deterministic_lead_hours']} h). The RRFS ensemble's members end at 60 h, so "
-                                   f"the band after that uses the other ensembles. Snow: every CWXE member uses CWX's "
+                                   f"{rc['deterministic_lead_hours']} h). Members that end early (the RRFS "
+                                   f"ensemble at 60 h, GEPS before ENS) stop their thin lines there, but in the mean and "
+                                   f"band they go on at the average rate of the members still running, so a family "
+                                   f"ending never pulls the totals down. Snow: every CWXE member uses CWX's "
                                    f"snow per inch of water, so its spread is the water's, not the temperatures'."),
             ("Freezing level (plots)", f"Height above sea level, every 6 h: the median of the deterministic models' newest runs and the RRFS "
                                        f"ensemble members (runs up to {cfg['plots']['level_max_age_hours']} h older "

@@ -91,8 +91,11 @@ def _pct(a: np.ndarray, q: float) -> np.ndarray:
 
 def plume(run: pd.DataFrame, point: str, col: str, band: tuple) -> dict | None:
     """Accumulated `col` (inches; qpf_mm converted) per member of an ensemble run at a point, from its init:
-    {"t": [init, edge...], "members": [[...]], "mean", "lo", "hi", "n": members per edge}. A member that ends early
-    (the RRFS ensemble at 60 h) is left out of the edges past its end, so the statistics there use the rest."""
+    {"t": [init, edge...], "members": [[...]], "mean", "lo", "hi", "n": members with data per edge}. A member that
+    ends early (the RRFS ensemble at 60 h, GEPS before ENS) is drawn only to its end, but for the mean and the band
+    it goes on at the average rate of the members still running: dropping it instead made the mean of accumulated
+    totals FALL when a wetter family ended (owner 2026-12-26, Thaynes Canyon). The mean is then the sum of the
+    members' average step amounts, and every statistic only rises."""
     g = run[run["point"] == point] if not run.empty else run
     if g.empty:
         return None
@@ -106,9 +109,15 @@ def plume(run: pd.DataFrame, point: str, col: str, band: tuple) -> dict | None:
         mat[k, 0] = 0.0
         for t, c in zip(gm["valid_end"], np.nancumsum(v)):
             mat[k, pos[pd.Timestamp(t)]] = c
+    full = mat.copy()
     with np.errstate(all="ignore"):
-        return {"t": ts, "members": mat, "mean": np.nanmean(mat, axis=0), "lo": _pct(mat, band[0]),
-                "hi": _pct(mat, band[1]), "n": np.isfinite(mat).sum(axis=0)}
+        for j in range(1, len(ts)):
+            run_on = np.isfinite(mat[:, j]) & np.isfinite(mat[:, j - 1])
+            ended = ~np.isfinite(full[:, j]) & np.isfinite(full[:, j - 1])
+            if ended.any() and run_on.any():
+                full[ended, j] = full[ended, j - 1] + np.mean(mat[run_on, j] - mat[run_on, j - 1])
+        return {"t": ts, "members": mat, "mean": np.nanmean(full, axis=0), "lo": _pct(full, band[0]),
+                "hi": _pct(full, band[1]), "n": np.isfinite(mat).sum(axis=0)}
 
 
 def accum(run: pd.DataFrame, point: str, col: str) -> tuple[list, np.ndarray] | None:

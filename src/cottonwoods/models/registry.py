@@ -128,9 +128,10 @@ REGISTRY: dict[str, ModelSpec] = {
     # Ensembles, precip only: GEFS 31 members to 384 h in 6 h buckets; ECMWF ENS 50 members
     "GEFS": ModelSpec("GEFS", lambda i, c: _steps((6, 384, 6)), lag_hours=7.0, members=31),
     "ENS": ModelSpec("ENS", _ens_fxx, lag_hours=9.0, members=50),
-    # Canadian ensemble GEPS ("CMCE", owner 2026-12-25; canada.pull_geps): 21 members, 00/12z, 6 h steps to 240 h
-    # (the ensembles' report reach); ~5-6 MB a file, all members in one. Datamart only (~30 days): archived live.
-    "GEPS": ModelSpec("GEPS", lambda i, c: _steps((6, 240, 6)), lag_hours=6.0, members=21, only_cycles=(0, 12)),
+    # Canadian ensemble GEPS ("CMCE", owner 2026-12-25; canada.pull_geps): 21 members, 00/12z, 6 h steps to 252 h
+    # (owner 2026-12-26; was 240): the ensembles' 240 h reach plus 12 h, so a GEPS run 12 h older than the CWXE run
+    # still reaches its end (Datamart posts to 384 h). ~6-7 MB a file, all members in one. Datamart only (~30 days).
+    "GEPS": ModelSpec("GEPS", lambda i, c: _steps((6, 252, 6)), lag_hours=6.0, members=21, only_cycles=(0, 12)),
     # RRFS (NOAA, 3 km; operational 2026-11-03, replacing NAM / NAM Nest; AWS noaa-rrfs-ops-pds): deterministic
     # hourly to 48 h then 3-hourly to 84 h, and its 5-member ensemble 3-hourly to 60 h WITH temperatures
     "RRFS": ModelSpec("RRFS", lambda i, c: _steps((1, 48, 1), (51, 84, 3)), lag_hours=3.0),
