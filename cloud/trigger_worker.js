@@ -11,10 +11,11 @@
 //   Settings -> Domains & Routes: the workers.dev URL can be disabled; this Worker only runs on its schedule.
 // Logs: the Worker's "Logs" tab (or Observability) shows one line per trigger.
 
-// 4 passes a day, one per model cycle (owner 2026-12-25): 03:15, 09:15, 15:15, 21:15 UTC = 9 h 15 min after
-// 18/00/06/12z, once every model's run of that cycle is posted (the slowest, ECMWF ENS, ~9 h after init).
+// 4 passes a day, one per model cycle (owner 2026-12-25): 03:30, 09:30, 15:30, 21:30 UTC = 9 h 30 min after
+// 18/00/06/12z, once every model's run of that cycle is posted (the slowest, ECMWF ENS, ~9 h after init); and 3 h 30
+// min after 00/06/12/18z, so the current cycle's RRFS ensemble (~3.5 h) is in too (owner 2026-12-27: was :15).
 // Keep config cwx.pass_after_cycle_hours in step (tests/test_cloud_trigger.py checks).
-const CRON = "15 3,9,15,21 * * *";
+const CRON = "30 3,9,15,21 * * *";
 const REPO = "CabbagePatchKim/cottonwoods-wx";
 const WORKFLOW = "pass.yml";
 const RECENT_MINUTES = 30;

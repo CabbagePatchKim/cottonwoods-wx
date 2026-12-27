@@ -123,8 +123,9 @@ if "obs:pns" in status:
     rows.append(("NWS statements", status["obs:pns"],
                  when(pd.to_datetime(stored["issued_utc"]).max()) + " (issued)" if not stored.empty else "-"))
 rows += [("Synoptic (Collins)", status["obs:synoptic"], "-")] if "obs:synoptic" in status and "skipped" in status["obs:synoptic"] else []
-print(f"{'source':<22}{'status':<30}newest")
-print("\n".join(f"{a:<22}{b:<30}{c}" for a, b, c in rows))
+w = max(22, max(len(a) for a, _, _ in rows) + 2)      # "Deer Valley DVO (Worker)" is longer than 22
+print(f"{'source':<{w}}{'status':<30}newest")
+print("\n".join(f"{a:<{w}}{b:<30}{c}" for a, b, c in rows))
 if "NOAA ALTA" in set(newest["source"]):
     print("  (NOAA ALTA = the observer's day ending 6 pm MST; it posts 1-3 weeks late)")
 print(f"\n{'site':<20}{'elev ft':>8}  {'newest':<22}{'water 6 h':>10}{'24 h':>7}{'depth':>7}{'pillow':>8}{'temp':>6}")

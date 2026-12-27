@@ -37,9 +37,9 @@ ML, MR, MT, MB = 38, 8, 24, 34        # margins: left (y labels), right, top (th
 
 CSS = """
 :root{--bg:#fbfbfa;--fg:#1d1d1b;--muted:#6b6a66;--line:#e2e0da;--card:#ffffff;--accent:#2b5c8a;
---s1:#257de0;--s2:#f47230;--neutral:#8f8d87}
+--s1:#257de0;--s2:#f47230;--neutral:#8f8d87;--grid:#e3d2a6}
 @media (prefers-color-scheme:dark){:root{--bg:#161615;--fg:#ecebe7;--muted:#a3a19b;--line:#33322f;--card:#1f1f1d;
---accent:#8ab4e0;--s1:#338ced;--s2:#e76624;--neutral:#7d7b76}}
+--accent:#8ab4e0;--s1:#338ced;--s2:#e76624;--neutral:#7d7b76;--grid:#6e6650}}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 system-ui,-apple-system,
 "Segoe UI",sans-serif}main{max-width:900px;margin:0 auto;padding:16px}h1{font-size:22px;margin:4px 0}
 h2{font-size:18px;margin:0}h3{font-size:15px;margin:16px 0 2px}.muted{color:var(--muted)}
@@ -51,7 +51,7 @@ details.num summary{cursor:pointer;color:var(--accent);font-size:13px;margin:2px
 .cw{overflow-x:auto;-webkit-overflow-scrolling:touch}svg.chart{width:100%;min-width:520px;max-width:640px;
 height:auto;display:block}
 .chart line,.chart polyline,.chart path,.chart circle{vector-effect:non-scaling-stroke}
-.chart text{fill:var(--muted);font:13px system-ui,sans-serif}.chart text.day{font-size:11px}.chart .grid{stroke:var(--line);stroke-width:1}
+.chart text{fill:var(--muted);font:13px system-ui,sans-serif}.chart text.day{font-size:11px}.chart .grid{stroke:var(--grid);stroke-width:1}
 .chart .base{stroke:var(--muted);stroke-width:1}
 .chart .mem{fill:none;stroke:var(--s1);stroke-width:1;stroke-opacity:.28}
 .chart .band{fill:var(--s1);fill-opacity:.16;stroke:none}.chart .nband{fill:var(--neutral);fill-opacity:.22;stroke:none}

@@ -7,8 +7,8 @@ steps finish; keep it short.
 ## then replay + push only CWXE runs / scores (right after a pass ends). v2.1.0 RELEASED 12/25 (owner "approve"): PLOTS
 ## page (own viewer tab /plots; plumes, freezing level, snow ratio with dry hatching + water strip, 6 h snowfall).
 ## CHECK its first pass (step "plots" success, data/reports/plots.html); owner pastes cloud/viewer_worker.js into the Worker.
-## SCHEDULE (owner 12/25, with v2.1.0): 4 passes a day, 03:15/09:15/15:15/21:15Z (after every model's run of the
-## cycle is posted); owner sets the trigger Worker's Cron to "15 3,9,15,21 * * *". cwx.pass_after_cycle_hours 3.25.
+## SCHEDULE (owner 12/25, with v2.1.0): 4 passes a day, 03:30/09:30/15:30/21:30Z (:15 until 12/27) (after every model's run of the
+## cycle is posted); owner sets the trigger Worker's Cron to "30 3,9,15,21 * * *". cwx.pass_after_cycle_hours 3.5.
 ## STORMS SUMMARY (owner 12/25, v2.1.0): MEAN of the models (was median; 14 verified storms: tie on accuracy, and
 ## "since last runs" = mean of changes = how far the mean moved; "(n of m)"), range to 0.1" with models on hover,
 ## CWX from its newest run covering a storm under way (run time shown).

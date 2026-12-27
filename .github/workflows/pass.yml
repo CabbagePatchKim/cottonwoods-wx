@@ -11,9 +11,10 @@ name: model pass
 
 on:
   # ONLY TRIGGER (owner, 2026-10-29): the Cloudflare Worker (cloud/trigger_worker.js) presses "Run workflow" at
-  # 03:15, 09:15, 15:15, 21:15 UTC (owner 2026-12-25; was every 3 h at :50). GitHub's own schedule was removed: it dropped about half its slots and ran the rest
+  # 03:30, 09:30, 15:30, 21:30 UTC (owner 2026-12-27; :15 from 12/25, every 3 h at :50 before). GitHub's own schedule was removed: it dropped about half its slots and ran the rest
   # 0 min to ~3 h late (10/29), and a late run more than 40 min after the Worker's became a wasted extra pass.
-  # 9 h 15 min after each cycle: every model's run of it is posted (HRRR ~2.5 h, GFS ~5.5 h, IFS ~8 h, ENS ~9 h).
+  # 9 h 30 min after each cycle: every model's run of it is posted (HRRR ~2.5 h, GFS ~5.5 h, IFS ~8 h, ENS ~9 h);
+  # 3 h 30 min after the current one: its HRRR, RRFS and RRFS ensemble (~3.5 h) are in too.
   workflow_dispatch: {}          # the Worker, and the "Run workflow" button
 
 concurrency:

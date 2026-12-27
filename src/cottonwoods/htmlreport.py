@@ -691,7 +691,7 @@ def guide_html(cfg: dict, now, storms: pd.DataFrame | None = None, binned: pd.Da
     day_end = (v["window_end_utc_hour"] + cfg["local_settings"]["standard_offset_hours"]) % 24   # 12 UTC -> 05 MST
     sections = [
         ("Passes and Log", "the viewer's home page", [
-            ("Last pass", "The newest cloud pass (4 a day: 03:15, 09:15, 15:15, 21:15 UTC, once each model cycle is posted): when, which code version, each step ok or failed."),
+            ("Last pass", "The newest cloud pass (4 a day: 03:30, 09:30, 15:30, 21:30 UTC, once each model cycle is posted): when, which code version, each step ok or failed."),
             ("Problem lines", "Lines in that pass's log that look like errors; open them to read. The Log page shows a "
                               "whole pass, problem lines highlighted."),
             ("No pass for N h", "Nothing ran for over 7 h: the trigger or GitHub Actions needs a look."),

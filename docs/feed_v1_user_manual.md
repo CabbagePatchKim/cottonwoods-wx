@@ -35,8 +35,8 @@ const [meta, storms, daily] = await Promise.all(
 
 ## 2. When it updates
 
-- Model passes start around **03:15, 09:15, 15:15 and 21:15 UTC** (4 a day, each once every model's 18z / 00z / 06z /
-  12z run is posted; until v2.1.0, every 3 hours at :50). New files
+- Model passes start around **03:30, 09:30, 15:30 and 21:30 UTC** (4 a day, each once every model's 18z / 00z / 06z /
+  12z run is posted; at :15 in v2.1.0-v2.2.1, every 3 hours at :50 before). New files
   appear about **15 to 25 minutes later**.
 - Fetching every **30 to 60 minutes** is plenty. Fetching more often only returns the same file.
 - **To be notified instead of polling:** every update is one commit to the public repository. Subscribe a feed
