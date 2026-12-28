@@ -85,6 +85,17 @@ def below_ground(level_m, z_ground_m):
     return pd.Series(out, index=level_m.index) if isinstance(level_m, pd.Series) else bool(out) if out.ndim == 0 else out
 
 
+def estimate_below_ground(level_m, z_ground_m, t2m_k, lapse_c_per_km: float):
+    """(levels, estimated): a level stored at the model's ground (below_ground) moved to an ESTIMATE under it, from
+    the model's 2 m temperature at its ground warming lapse_c_per_km going down (owner 2026-12-25): ground - (0 C -
+    t2m) / lapse. Only where that 2 m temperature is below 0 C; a below-ground level without one stays at the ground.
+    Arrays in, arrays out (the Plots freezing chart and CWX's levels use the same rule)."""
+    lv, zg, t2 = (np.asarray(x, float) for x in (level_m, z_ground_m, t2m_k))
+    t2 = t2 - 273.15
+    est = below_ground(lv, zg) & np.isfinite(t2) & (t2 < 0)
+    return np.where(est, zg - (0.0 - t2) / lapse_c_per_km * 1000.0, lv), est
+
+
 def _crossing(zs, vals, value):
     """Height where `vals` (ordered bottom to top) crosses `value`, searching from the top down; NaN if never."""
     for i in range(len(zs) - 1, 0, -1):

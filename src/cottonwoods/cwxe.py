@@ -146,8 +146,9 @@ def build(fc_det: pd.DataFrame, fc_ens: pd.DataFrame, det: dict, params: dict, c
             if g.empty:
                 continue
             init_m = pd.Timestamp(g["init"].iloc[0])
-            mult[m] = np.array([ens_mult(params, det, cfg, m, lead_band((s - init_m) / HOUR, cfg),
-                                         c["canyons"][point], fl) for s, fl in zip(edges[:-1], flows)])
+            mult[m] = det.get("statement", {}).get(point, 1.0) * np.array(   # x CWX's resort factor (its step 4)
+                [ens_mult(params, det, cfg, m, lead_band((s - init_m) / HOUR, cfg), c["canyons"][point], fl)
+                 for s, fl in zip(edges[:-1], flows)])
             for mem, gm in g.groupby("member"):
                 sums[(m, mem)] = _block_sums(gm, edges, ["qpf_mm"])["qpf_mm"]
         for j, (m, mem) in enumerate(picks):

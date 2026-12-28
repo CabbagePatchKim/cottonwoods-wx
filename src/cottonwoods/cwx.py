@@ -11,6 +11,12 @@ One run per 6 h cycle (config cwx), built from the newest archived run of each b
    water, the band's scale pulled toward the all-storm scale and that toward 1 (cwx.slr_shrink_storms), capped.
 3. BLEND: weights per model x lead band = 1 / (mean abs block water error after step 1 + cwx.weight_floor_in);
    models of one family (cwx.families) split one vote; a model that doesn't cover a step leaves it.
+4. RESORT WATER (owner 2026-12-28): a point verified on a lower, drier SNOTEL (cwx.statement_factor: Brighton on
+   Brighton SNOTEL, Solitude on Mill-D North) gets its water and snow x the NWS statement's water at the resort /
+   that SNOTEL's, over the verified storms with both (pulled toward 1 by cwx.water_shrink_in, capped water_cap).
+5. LEVELS (owner 2026-12-28): freezing and snow level per step = the blend's weighted median of the models' (each
+   model's steps in the step, median; a level under its terrain estimated from its 2 m temperature, as the Plots
+   page does, so a cold model with a level stuck at its ground can't hold the median up).
 No verified storms yet -> every multiplier and scale is 1 and the weights are equal: CWX = a plain blend.
 Inputs are forecast-time only (plan rule 2): the observed regime is never used. Season 2026-27 to 12/23 (13 storms):
 water ~0.5-0.9 of observed in Little Cottonwood, our Kuchera ratio ~35% above Collins in every storm.
@@ -23,6 +29,7 @@ import pandas as pd
 from . import regimes
 from .archive.forecasts import DERIVE_VERSION
 from .models.registry import REGISTRY
+from .profile import estimate_below_ground
 
 MODEL = "CWX"
 HOUR = pd.Timedelta(hours=1)
@@ -59,13 +66,16 @@ def _shrunk(obs: float, fc: float, parent: float, k: float, cap) -> float:
     return float(np.clip((obs + k * parent) / (fc + k), *cap))
 
 
-def fit(storms: pd.DataFrame, block_scores: pd.DataFrame, bin_scores: pd.DataFrame, cfg: dict, asof) -> dict:
+def fit(storms: pd.DataFrame, block_scores: pd.DataFrame, bin_scores: pd.DataFrame, cfg: dict, asof,
+        scores: pd.DataFrame | None = None, totals: pd.DataFrame | None = None) -> dict:
     """The corrections for a run made at `asof`, from storms verified before it only (verified_ids). JSON-ready:
     {"asof", "storms": [...], "water": {"GFS|1", "GFS|1|lcc", "GFS|1|lcc|NW": multiplier}, "weights": {"GFS|1": w},
-    "slr": {"all": scale, "cold": scale, ...}}."""
+    "slr": {"all": scale, "cold": scale, ...}, "statement": {"brighton": factor, ...}}. scores / totals: storm
+    scores and storm totals (archive.obs.load_totals) for the statement factor (step 4); without them, none."""
     c = cfg["cwx"]
     ids = verified_ids(storms, asof, cfg)
-    p = {"asof": str(pd.Timestamp(asof)), "storms": sorted(ids), "water": {}, "weights": {}, "slr": {}}
+    p = {"asof": str(pd.Timestamp(asof)), "storms": sorted(ids), "water": {}, "weights": {}, "slr": {},
+         "statement": {}}
     k = block_scores
     if ids and not k.empty:
         k = k[k["storm_id"].astype(str).isin(ids) & k["model"].isin(c["models"]) & k["point"].isin(c["canyons"])]
@@ -75,7 +85,28 @@ def fit(storms: pd.DataFrame, block_scores: pd.DataFrame, bin_scores: pd.DataFra
         _fit_water(k, p, cfg)
     if ids and not bin_scores.empty:
         _fit_slr(storms, bin_scores, ids, p, cfg)
+    if ids and scores is not None and not scores.empty and totals is not None and not totals.empty:
+        _fit_statement(storms, scores, totals, ids, p, cfg)
     return p
+
+
+def _fit_statement(storms: pd.DataFrame, scores: pd.DataFrame, totals: pd.DataFrame, ids: set[str], p: dict,
+                   cfg: dict) -> None:
+    """Step 4: per resort point, the NWS statement's storm water there / its SNOTEL point's observed storm water."""
+    from .storms import pns_totals               # storms imports nothing from here; kept local all the same
+    c = cfg["cwx"]
+    obs = scores.assign(sid=scores["storm_id"].astype(str)).drop_duplicates(["sid", "point"]).set_index(
+        ["sid", "point"])["obs_water_in"]
+    v = storms[storms["storm_id"].astype(str).isin(ids)]
+    for point, snotel in (c.get("statement_factor") or {}).items():
+        res = gauge = 0.0
+        for _, st in v.iterrows():
+            got = pns_totals(st, totals, cfg, point)
+            o = obs.get((str(st.storm_id), snotel), np.nan)
+            if got and pd.notna(got["water_in"]) and pd.notna(o):
+                res, gauge = res + float(got["water_in"]), gauge + float(o)
+        if gauge > 0:
+            p["statement"][point] = _shrunk(res, gauge, 1.0, c["water_shrink_in"], c["water_cap"])
 
 
 def _fit_water(k: pd.DataFrame, p: dict, cfg: dict) -> None:
@@ -135,6 +166,43 @@ def water_mult(p: dict, model: str, band: int, canyon: str, flow: str) -> float:
 def slr_scale(p: dict, temp_band: str) -> float:
     """Snow-ratio scale for a step's 700 mb band; the all-storm scale for a band not fitted yet; 1 with none."""
     return p["slr"].get(temp_band, p["slr"].get("all", 1.0))
+
+
+def _wmedian(vals: np.ndarray, wts: np.ndarray) -> np.ndarray:
+    """Per column, the weighted median of the finite values (NaN where none): the smallest value whose cumulative
+    weight reaches half the column's total."""
+    out = np.full(vals.shape[1], np.nan)
+    for j in range(vals.shape[1]):
+        ok = np.isfinite(vals[:, j]) & (wts[:, j] > 0)
+        if ok.any():
+            v, w = vals[ok, j], wts[ok, j]
+            o = np.argsort(v)
+            cw = np.cumsum(w[o])
+            out[j] = v[o][np.searchsorted(cw, cw[-1] / 2.0)]
+    return out
+
+
+def _block_levels(gp: pd.DataFrame, edges: list, lapse: float) -> dict[str, np.ndarray]:
+    """A model's freezing and snow level per block: the median of its steps ending in the block, each below-ground
+    one estimated first (profile.estimate_below_ground). NaN where it has none."""
+    n = len(edges) - 1
+    out = {}
+    nan = np.full(len(gp), np.nan)
+    zg = gp["z_ground_m"].to_numpy(float) if "z_ground_m" in gp.columns else nan
+    t2 = gp["t2m_k"].to_numpy(float) if "t2m_k" in gp.columns else nan
+    end = gp["valid_end"].to_numpy("datetime64[ns]")
+    for col in ("freezing_level_m", "snow_level_m"):
+        if col not in gp.columns:
+            out[col] = np.full(n, np.nan)
+            continue
+        lv = estimate_below_ground(gp[col].to_numpy(float), zg, t2, lapse)[0]
+        vals = np.full(n, np.nan)
+        for i in range(n):
+            m = (end > np.datetime64(edges[i])) & (end <= np.datetime64(edges[i + 1])) & np.isfinite(lv)
+            if m.any():
+                vals[i] = float(np.median(lv[m]))
+        out[col] = vals
+    return out
 
 
 def _weight(p: dict, model: str, band: int) -> float:
@@ -221,7 +289,8 @@ def build(fc: pd.DataFrame, params: dict, cfg: dict, cycle, available=None) -> p
         r7 = _ref_blocks(ref, edges)
         lab = regimes.add_step_regimes(pd.DataFrame(r7), cfg["regimes"])
         flows = lab["flow"].tolist() if "flow" in lab else [""] * (len(edges) - 1)
-        water, snow, wts, mults, used = [], [], [], [], []
+        water, snow, wts, mults, used, fzl, snl = [], [], [], [], [], [], []
+        resort = params.get("statement", {}).get(point, 1.0)        # step 4 (1 when not fitted)
         for m, g in runs.items():
             gp = regimes.with_bands(g[g["point"] == point], cfg["regimes"])
             if gp.empty or "snow_in" not in gp.columns:
@@ -230,8 +299,11 @@ def build(fc: pd.DataFrame, params: dict, cfg: dict, cycle, available=None) -> p
                            if "band" in gp.columns else gp["snow_in"] * slr_scale(params, ""))
             sums = _block_sums(gp, edges, ["qpf_mm", "snow_scaled"])
             init_m = pd.Timestamp(gp["init"].iloc[0])
-            mult = np.array([water_mult(params, m, lead_band((s - init_m) / HOUR, cfg), c["canyons"][point], fl)
-                             for s, fl in zip(edges[:-1], flows)])
+            mult = resort * np.array([water_mult(params, m, lead_band((s - init_m) / HOUR, cfg), c["canyons"][point],
+                                                 fl) for s, fl in zip(edges[:-1], flows)])
+            lv = _block_levels(gp, edges, cfg["plots"]["below_ground_lapse_c_per_km"])
+            fzl.append(lv["freezing_level_m"])
+            snl.append(lv["snow_level_m"])
             water.append(sums["qpf_mm"] * mult)
             snow.append(sums["snow_scaled"] * mult)
             mults.append(mult)
@@ -248,6 +320,7 @@ def build(fc: pd.DataFrame, params: dict, cfg: dict, cycle, available=None) -> p
                 rows = (fam == f) & present[:, j]
                 share[rows, j] = 1.0 / rows.sum()
         ww = np.where(present, w * share, 0.0)
+        lvw = w * share                          # levels: the same weights, also where a model's water is missing
         tot = ww.sum(axis=0)
         ok = tot > 0
         div = np.where(ok, tot, 1)
@@ -257,6 +330,7 @@ def build(fc: pd.DataFrame, params: dict, cfg: dict, cycle, available=None) -> p
             "qpf_mm": np.where(ok, (ww * np.nan_to_num(W)).sum(axis=0) / div, np.nan),
             "snow_in": np.where(ok, (ww * np.nan_to_num(S)).sum(axis=0) / div, np.nan),
             "u_700_ms": r7["u_700_ms"], "v_700_ms": r7["v_700_ms"], "t_700_k": r7["t_700_k"],
+            "freezing_level_m": _wmedian(np.vstack(fzl), lvw), "snow_level_m": _wmedian(np.vstack(snl), lvw),
             "n_models": present.sum(axis=0), "cwx_mult": np.where(ok, (ww * np.nan_to_num(M)).sum(axis=0) / div, np.nan),
             "cwx_inputs": ",".join(f"{m} {pd.Timestamp(runs[m]['init'].iloc[0]):%m%d%H}" for m in used),
             "derive_version": DERIVE_VERSION})[ok])

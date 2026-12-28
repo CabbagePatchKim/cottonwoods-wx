@@ -27,7 +27,7 @@ import pandas as pd
 
 from . import timefmt
 from .models.registry import kind_of, retired_by
-from .profile import below_ground
+from .profile import estimate_below_ground
 from .units import FT_PER_M
 
 HOUR = pd.Timedelta(hours=1)
@@ -37,9 +37,9 @@ ML, MR, MT, MB = 38, 8, 24, 34        # margins: left (y labels), right, top (th
 
 CSS = """
 :root{--bg:#fbfbfa;--fg:#1d1d1b;--muted:#6b6a66;--line:#e2e0da;--card:#ffffff;--accent:#2b5c8a;
---s1:#257de0;--s2:#f47230;--neutral:#8f8d87;--grid:#e3d2a6}
+--s1:#257de0;--s2:#f47230;--s3:#2e9e5b;--neutral:#8f8d87;--grid:#e3d2a6}
 @media (prefers-color-scheme:dark){:root{--bg:#161615;--fg:#ecebe7;--muted:#a3a19b;--line:#33322f;--card:#1f1f1d;
---accent:#8ab4e0;--s1:#338ced;--s2:#e76624;--neutral:#7d7b76;--grid:#6e6650}}
+--accent:#8ab4e0;--s1:#338ced;--s2:#e76624;--s3:#45b36f;--neutral:#7d7b76;--grid:#6e6650}}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 system-ui,-apple-system,
 "Segoe UI",sans-serif}main{max-width:900px;margin:0 auto;padding:16px}h1{font-size:22px;margin:4px 0}
 h2{font-size:18px;margin:0}h3{font-size:15px;margin:16px 0 2px}.muted{color:var(--muted)}
@@ -60,6 +60,8 @@ height:auto;display:block}
 .chart .cwxdot{fill:var(--s2);stroke:var(--card);stroke-width:2}
 .chart .bar{fill:var(--s2)}.chart .err{stroke:var(--muted);stroke-width:1.5}
 .chart .med{fill:var(--s1);stroke:var(--card);stroke-width:2}
+.chart .snowl{fill:none;stroke:var(--s3);stroke-width:2.5;stroke-linejoin:round}.chart .sdot{fill:var(--s3);stroke:var(--card);stroke-width:2}
+.chart .fdot{fill:var(--s1);stroke:var(--card);stroke-width:2}
 .chart .elev{stroke:var(--fg);stroke-width:1.2;stroke-dasharray:5 4}.chart .now{stroke:var(--muted);stroke-dasharray:2 3}
 .chart .hit{fill:transparent;stroke:none}
 .chart .rband{fill:var(--s1);fill-opacity:.18;stroke:none}.chart .redge{fill:none;stroke:var(--s1);stroke-width:1;stroke-opacity:.7}
@@ -143,23 +145,27 @@ def level_runs(fc: pd.DataFrame, cfg: dict, now) -> pd.DataFrame:
     return f[f["init"] >= f["init"].max() - cfg["plots"]["level_max_age_hours"] * HOUR]
 
 
-def freezing(runs: pd.DataFrame, point: str, band: tuple, lapse_c_per_km: float) -> pd.DataFrame:
+def freezing(runs: pd.DataFrame, point: str, band: tuple, lapse_c_per_km: float,
+             col: str = "freezing_level_m") -> pd.DataFrame:
     """Per 6 h (valid time rounded up to 00/06/12/18 UTC): median, lo, hi freezing level (ft) at the point over the
     runs' and members' levels, and ground = the median of their model ground heights (ft).
     BELOW THE GROUND (owner 2026-12-25: plot it at its height, with a ground line): where the profile never crossed
     0 C, the archive stores the model's ground (profile.below_ground) and the real level is under the model's
     terrain, where the model has no air. It is ESTIMATED here from the model's own 2 m temperature at its ground,
     warming plots.below_ground_lapse_c_per_km going down: ground - (0 C - t2m) / lapse. n = values, n_est = of
-    them estimated that way (a below-ground value without a 2 m temperature stays at the ground)."""
+    them estimated that way (a below-ground value without a 2 m temperature stays at the ground). col =
+    "snow_level_m": the same for the snow level (owner 2026-12-28; its below-ground estimate is the same rule, so
+    an upper bound: the snow level sits at or below the freezing level)."""
     g = runs[(runs["point"] == point)] if not runs.empty else runs
-    if g.empty or "freezing_level_m" not in g.columns:
+    if g.empty:
         return pd.DataFrame()
-    g = g[g["freezing_level_m"].notna()]
-    lv = g["freezing_level_m"].to_numpy(float)      # numpy throughout: run frames are concatenated (repeated index)
-    zg = g["z_ground_m"].to_numpy(float) if "z_ground_m" in g.columns else np.full(len(g), np.nan)
-    t2 = g["t2m_k"].to_numpy(float) - 273.15 if "t2m_k" in g.columns else np.full(len(g), np.nan)
-    est = below_ground(lv, zg) & np.isfinite(t2) & (t2 < 0)
-    lv = np.where(est, zg - (0.0 - t2) / lapse_c_per_km * 1000.0, lv)
+    if col not in g.columns:
+        return pd.DataFrame()
+    g = g[g[col].notna()]
+    nan = np.full(len(g), np.nan)                   # numpy throughout: run frames are concatenated (repeated index)
+    zg = g["z_ground_m"].to_numpy(float) if "z_ground_m" in g.columns else nan
+    lv, est = estimate_below_ground(g[col].to_numpy(float), zg,
+                                    g["t2m_k"].to_numpy(float) if "t2m_k" in g.columns else nan, lapse_c_per_km)
     g = g.assign(t=g["valid_end"].dt.ceil("6h").to_numpy(), ft=lv * FT_PER_M, est=est, zg=zg * FT_PER_M)
     rows = []
     for t, gt in g.groupby("t"):
@@ -290,9 +296,11 @@ class Chart:
                               f'y1="{yb:.1f}" y2="{yb:.1f}"/><circle class="med" cx="{x:.1f}" cy="{ym:.1f}" r="4"/>'
                               f'<rect class="hit" x="{x - 6:.1f}" y="{MT}" width="12" height="{self.h - MT - MB}"/></g>')
 
-    def dots(self, ts, vs, tips):
-        for (x, y), tip in zip(self._pts(ts, vs), tips):
-            self.parts.append(f'<g><title>{escape(tip)}</title><circle class="cwxdot" cx="{x:.1f}" cy="{y:.1f}" '
+    def dots(self, ts, vs, tips, cls="cwxdot"):
+        keep = [(t, v, tip) for t, v, tip in zip(ts, vs, tips)
+                if np.isfinite(v) and self.t0 <= pd.Timestamp(t) <= self.t1]     # tips stay with their points
+        for (x, y), tip in zip(self._pts([k[0] for k in keep], [k[1] for k in keep]), [k[2] for k in keep]):
+            self.parts.append(f'<g><title>{escape(tip)}</title><circle class="{cls}" cx="{x:.1f}" cy="{y:.1f}" '
                               f'r="4"/><rect class="hit" x="{x - 6:.1f}" y="{MT}" width="12" height="{self.h - MT - MB}"/></g>')
 
     def spans(self, spans, cls, tip):
@@ -392,34 +400,86 @@ def plume_chart(pl: dict | None, det, t0, t1, unit: str, what: str, band: tuple,
     return _legend(leg) + ch.svg() + _table(head, rows)
 
 
-def freezing_chart(fz: pd.DataFrame, elev_ft: float, t0, t1, band: tuple, point_name: str) -> str:
-    if fz.empty:
-        return '<p class="note">No freezing levels from the models at this point.</p>'
-    f = fz[(fz["t"] >= t0) & (fz["t"] <= t1)]
-    if f.empty:
-        return '<p class="note">No freezing levels in this time span.</p>'
-    ground = float(np.nanmedian(f["ground"])) if f["ground"].notna().any() else np.nan
-    lo = np.nanmin([f["lo"].min(), elev_ft, ground]) / 1000
-    hi = np.nanmax([f["hi"].max(), elev_ft]) / 1000
+def _cwx_levels(cx: pd.DataFrame, t0, t1) -> pd.DataFrame:
+    """CWX's freezing / snow level (ft) per step in [t0, t1]: t, fz, sn (NaN for a run from before it had levels)."""
+    c = cx[(cx["valid_end"] >= t0) & (cx["valid_end"] <= t1)] if not cx.empty else cx
+    none = np.full(len(c), np.nan)
+    return pd.DataFrame({"t": c["valid_end"].to_numpy() if len(c) else [],
+                         "fz": c["freezing_level_m"].to_numpy(float) * FT_PER_M if "freezing_level_m" in c else none,
+                         "sn": c["snow_level_m"].to_numpy(float) * FT_PER_M if "snow_level_m" in c else none})
+
+
+def level_range(fz: pd.DataFrame, sn: pd.DataFrame, cl: pd.DataFrame, elev_ft: float, t0, t1) -> tuple:
+    """(base, top, step, ground) in 1,000 ft, shared by the models' and CWX's level charts so they compare by eye."""
+    f = fz[(fz["t"] >= t0) & (fz["t"] <= t1)] if not fz.empty else fz
+    n = sn[(sn["t"] >= t0) & (sn["t"] <= t1)] if not sn.empty else sn
+    ground = float(np.nanmedian(f["ground"])) if not f.empty and f["ground"].notna().any() else np.nan
+    vals = [elev_ft, ground] + ([f["lo"].min(), f["hi"].max()] if not f.empty else []) + \
+        ([n["med"].min(), n["med"].max()] if not n.empty else []) + list(cl["fz"]) + list(cl["sn"])
+    lo, hi = np.nanmin(vals) / 1000, np.nanmax(vals) / 1000
     base = max(0.0, np.floor(lo) - 1)
     top, step = nice_max(hi - base, 2)
-    ch = Chart(t0, t1, base, base + top, step, "Height (1,000 ft MSL)", f"{point_name}: freezing level", "{:g}")
+    return base, base + top, step, ground
+
+
+def level_chart(fz: pd.DataFrame, sn: pd.DataFrame, elev_ft: float, t0, t1, band: tuple, point_name: str,
+                yr: tuple | None = None) -> str:
+    """The MODELS' freezing level (blue: median and percentile bars) and snow level (green: median, drawn in front)
+    on one chart (owner 2026-12-28); CWX's are on their own chart (cwx_level_chart). fz / sn: freezing() of the
+    freezing / snow level; yr: level_range (shared with CWX's chart)."""
+    f = fz[(fz["t"] >= t0) & (fz["t"] <= t1)] if not fz.empty else fz
+    n = sn[(sn["t"] >= t0) & (sn["t"] <= t1)] if not sn.empty else sn
+    if f.empty and n.empty:
+        return '<p class="note">No freezing or snow levels from the models in this time span.</p>'
+    base, top, step, ground = yr or level_range(fz, sn, _cwx_levels(pd.DataFrame(), t0, t1), elev_ft, t0, t1)
+    ch = Chart(t0, t1, base, top, step, "Height (1,000 ft MSL)", f"{point_name}: models' freezing and snow level", "{:g}")
     ch.hline(elev_ft / 1000, "elev", f"{point_name} {elev_ft / 1000:.1f}k ft")
     if np.isfinite(ground):
         ch.hline(ground / 1000, "ground", f"models' ground {ground / 1000:.1f}k")
-    ch.line(f["t"], f["med"] / 1000, "mean", gap_h=6)
-    tips = [f"{_t(t)}: median {m:,.0f} ft, {band[0]}th–{band[1]}th percentile {a:,.0f}–{b:,.0f} ft ({n} values"
-            + (f", {k} below their model's terrain, extrapolated)" if k else ")")
-            for t, m, a, b, n, k in zip(f["t"], f["med"], f["lo"], f["hi"], f["n"], f["n_est"])]
-    ch.errbars(f["t"], f["med"] / 1000, f["lo"] / 1000, f["hi"] / 1000, tips)
-    leg = [("", "--s1", "Model median"), ("", "--muted", f"Model {band[0]}th–{band[1]}th percentile"),
+    if not f.empty:                                  # freezing level first: the snow level is drawn over it
+        ch.line(f["t"], f["med"] / 1000, "mean", gap_h=6)
+        ch.errbars(f["t"], f["med"] / 1000, f["lo"] / 1000, f["hi"] / 1000,
+                   [f"{_t(t)}: freezing level, model median {m:,.0f} ft, {band[0]}th–{band[1]}th percentile "
+                    f"{a:,.0f}–{b:,.0f} ft ({k} values" + (f", {e} below their model's terrain, extrapolated)" if e else ")")
+                    for t, m, a, b, k, e in zip(f["t"], f["med"], f["lo"], f["hi"], f["n"], f["n_est"])])
+    if not n.empty:
+        ch.line(n["t"], n["med"] / 1000, "snowl", gap_h=6)
+        ch.dots(n["t"], n["med"] / 1000, [f"{_t(t)}: snow level, model median {m:,.0f} ft ({k} values"
+                                          + (f", {e} extrapolated)" if e else ")")
+                                          for t, m, k, e in zip(n["t"], n["med"], n["n"], n["n_est"])], "sdot")
+    leg = [("", "--s3", "Snow level, model median"), ("", "--s1", "Freezing level, model median"),
+           ("", "--muted", f"Freezing level {band[0]}th–{band[1]}th percentile"),
            ("dash", "--fg", f"{point_name} elevation ({elev_ft:,.0f} ft)")] + (
         [("dash", "--neutral", f"Model terrain height, median ({ground:,.0f} ft); below it, extrapolated")]
         if np.isfinite(ground) else [])
-    rows = [[escape(_t(t)), f"{a:,.0f}", f"{m:,.0f}", f"{b:,.0f}", str(n), str(k)]
-            for t, m, a, b, n, k in zip(f["t"], f["med"], f["lo"], f["hi"], f["n"], f["n_est"])]
-    return _legend(leg) + ch.svg() + _table(["Valid", f"{band[0]}th pct (ft)", "Median (ft)", f"{band[1]}th pct (ft)",
-                                             "Values", "Extrapolated"], rows)
+    fi = f.set_index("t") if not f.empty else pd.DataFrame()
+    ni = n.set_index("t") if not n.empty else pd.DataFrame()
+    val = lambda d, t, k: f"{d.at[t, k]:,.0f}" if len(d) and t in d.index and np.isfinite(d.at[t, k]) else "-"  # noqa: E731
+    times = sorted(set(fi.index) | set(ni.index))
+    rows = [[escape(_t(t)), val(ni, t, "med"), val(fi, t, "lo"), val(fi, t, "med"), val(fi, t, "hi"),
+             str(int(fi.at[t, "n_est"])) if len(fi) and t in fi.index else "-"] for t in times]
+    return _legend(leg) + ch.svg() + _table(
+        ["Valid", "Snow level median (ft)", f"Freezing {band[0]}th pct (ft)", "Freezing median (ft)",
+         f"Freezing {band[1]}th pct (ft)", "Extrapolated"], rows)
+
+
+def cwx_level_chart(cx: pd.DataFrame, elev_ft: float, t0, t1, point_name: str, yr: tuple) -> str:
+    """CWX's own freezing level (blue) and snow level (green, in front), on the models' chart's scale (yr)."""
+    cl = _cwx_levels(cx, t0, t1)
+    if not (np.isfinite(cl["fz"]).any() or np.isfinite(cl["sn"]).any()):
+        return '<p class="note">No CWX levels in this time span (runs before 12/28 had none).</p>'
+    base, top, step, _ = yr
+    ch = Chart(t0, t1, base, top, step, "Height (1,000 ft MSL)", f"{point_name}: CWX freezing and snow level", "{:g}")
+    ch.hline(elev_ft / 1000, "elev", f"{point_name} {elev_ft / 1000:.1f}k ft")
+    ch.line(cl["t"], cl["fz"] / 1000, "mean", gap_h=6)
+    ch.dots(cl["t"], cl["fz"] / 1000, [f"{_t(t)}: CWX freezing level {v:,.0f} ft" for t, v in zip(cl["t"], cl["fz"])], "fdot")
+    ch.line(cl["t"], cl["sn"] / 1000, "snowl", gap_h=6)
+    ch.dots(cl["t"], cl["sn"] / 1000, [f"{_t(t)}: CWX snow level {v:,.0f} ft" for t, v in zip(cl["t"], cl["sn"])], "sdot")
+    leg = [("", "--s3", "CWX snow level"), ("", "--s1", "CWX freezing level"),
+           ("dash", "--fg", f"{point_name} elevation ({elev_ft:,.0f} ft)")]
+    f = lambda v: "-" if not np.isfinite(v) else f"{v:,.0f}"  # noqa: E731
+    rows = [[escape(_t(t)), f(b), f(a)] for t, a, b in zip(cl["t"], cl["fz"], cl["sn"])]
+    return _legend(leg) + ch.svg() + _table(["Valid", "CWX snow level (ft)", "CWX freezing level (ft)"], rows)
 
 
 def dry_spans(steps: pd.DataFrame, lim_in: float) -> list[tuple]:
@@ -511,6 +571,7 @@ def _name(p: str, cfg: dict) -> str:
 def render(fc: pd.DataFrame, cfg: dict, now) -> str:
     """The whole Plots page from the archived runs (fc: CWX, CWXE and the models, recent days)."""
     pc, now = cfg["plots"], pd.Timestamp(now)
+    lapse = pc["below_ground_lapse_c_per_km"]
     band = tuple(pc["band_pct"])
     ens, det = newest(fc, "CWXE"), newest(fc, "CWX")
     runs = level_runs(fc, cfg, now)
@@ -534,15 +595,20 @@ def render(fc: pd.DataFrame, cfg: dict, now) -> str:
             nm = _name(p, cfg)
             c, r = ratios(det, runs, p, cfg)
             steps = det[det["point"] == p].sort_values("valid_start") if not det.empty else det
+            elev = cfg["points"][p]["elev_ft"]
+            fzm, snm = freezing(runs, p, band, lapse), freezing(runs, p, band, lapse, "snow_level_m")
+            yr = level_range(fzm, snm, _cwx_levels(steps, t0, t1), elev, t0, t1) if not (fzm.empty and snm.empty) else None
             body += (f"<details class='pt' id='p-{p}'{' open' if i == 0 else ''}><summary><h2>{escape(nm)}</h2>"
                      f"</summary>"
                      f"<h3>Accumulated liquid water equivalent</h3>{plume_chart(plume(ens, p, 'qpf_mm', band), accum(det, p, 'qpf_mm'), t0, t1, 'Water equivalent (in)', 'water', band, nm)}"
                      f"<h3>Accumulated snowfall</h3>{plume_chart(plume(ens, p, 'snow_in', band), accum(det, p, 'snow_in'), t0, t1, 'Snowfall (in)', 'snow', band, nm)}"
                      f"<p class='note'>Every CWXE member uses CWX's snow-to-liquid ratio, so the snowfall spread reflects water only.</p>"
-                     f"<h3>Freezing level</h3>{freezing_chart(freezing(runs, p, band, pc['below_ground_lapse_c_per_km']), cfg['points'][p]['elev_ft'], t0, t1, band, nm)}"
-                     f"<p class='note'>From the deterministic models and the RRFS ensemble members (GEFS / ENS / GEPS "
-                     f"have no temperatures here). Below the model terrain height (grey dotted line) the level is extrapolated "
-                     f"from each model's 2 m temperature.</p>"
+                     f"<h3>Freezing and snow level: models</h3>{level_chart(fzm, snm, elev, t0, t1, band, nm, yr)}"
+                     f"<p class='note'>Medians of the deterministic models and the RRFS ensemble members (GEFS / ENS / "
+                     f"GEPS have no temperatures here). Below the model terrain height (grey dotted line) a level is "
+                     f"extrapolated from each model's 2 m temperature (for the snow level, an upper bound).</p>"
+                     f"<h3>Freezing and snow level: CWX</h3>{cwx_level_chart(steps, elev, t0, t1, nm, yr)}"
+                     f"<p class='note'>CWX's own: the weighted median of the models it blends, same scale as the chart above.</p>"
                      f"<h3>Snow-to-liquid ratio</h3>{ratio_chart(c, r, t0, t1, band, nm, steps, pc['ratio_min_water_in'])}"
                      f"<h3>6-hour snowfall</h3>{rate_chart(det, p, t0, t1, nm)}"
                      f"</details>")

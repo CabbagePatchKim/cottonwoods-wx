@@ -156,6 +156,14 @@ Storms, verification, reports
   DVO "obs so far" in the saved model report; scripts/collins_due.py warns when DVO hours fall behind during a storm
   (collins_progress with station=). UNCHECKED: whether DVO's 1 h precip gauge catches snow (first storm will tell).
   No grid-block widening: ~0.25 km past the -111.50 edge.
+- CWX LEVELS + RESORT WATER (owner 2026-12-28): CWX carries freezing_level_m / snow_level_m per step = weighted
+  median (its water weights) of the models' (cwx._block_levels; below-terrain levels estimated from 2 m temperature,
+  profile.estimate_below_ground, shared with plots.freezing); not in the storm page's level medians. cwx.statement_factor
+  {brighton: brighton_snotel, solitude: solitude_snotel}: NWS statement water at the resort / that SNOTEL's over
+  verified storms, shrunk to 1 (water_shrink_in), on CWX and CWXE water + snow there (12/28: 1.39 / 1.53). pns.sites
+  gained Brighton Crest, Solitude, Deer Valley - Ontario; the bucket's pns store needs the season re-read once
+  (archive_pns 2026-10-20..) or the factor only sees the last pns.days. The resort points still have no gauge (obs:
+  []): not scored. Plots: two level charts (models' medians, then CWX), blue = freezing, green (--s3) = snow in front, shared scale.
 - PLOTS PAGE (owner 2026-12-25; `plots.py`, `scripts/plots.py`, config plots, pass step "Plots" after Model report,
   skipped by releases without the script): data/reports/plots.html = the viewer's /plots tab. Per point: CWXE water /
   snow plumes (members, mean, 10-90% band) + CWX, freezing level (deterministic newest runs + RRFS ensemble members,

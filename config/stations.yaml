@@ -109,7 +109,10 @@ pns:
   user_agent: cottonwoods-wx (snow forecast verification)
   days: 10                     # a scheduled pass re-reads the last 10 days of statements
   sites: {alta: '^alta\W+collins$',  # our site -> the statement's station name (regex; "Alta Collins", "Alta - Collins")
-          park_city: '^park\W+city\W+mountain$'}   # "Park City Mountain - 9300 ft" (owner 2026-11-19)
+          park_city: '^park\W+city\W+mountain$',   # "Park City Mountain - 9300 ft" (owner 2026-11-19)
+          brighton: '^brighton\W+crest$',            # "Brighton Crest - 9500 ft" (owner 2026-12-28; the resort point
+          solitude: '^solitude$',                    #  is 9,514 ft); "Solitude - 8200 ft": CWX's statement factor
+          deer_valley: '^deer\W+valley\W+ontario$'}  # "Deer Valley - Ontario - 9100 ft": DVO's backstop
   match_after_hours: 12
   start_match_hours: 24
   check_min_in: 3              # warn (storms.collins_check) when Collins's storm snow and the statement's differ by at
@@ -265,6 +268,10 @@ cwx:
   slr_shrink_storms: 3                          # pseudo-storms pulling the snow-ratio scale to its parent
   slr_cap: [0.4, 1.3]                           # snow-ratio scale limits
   weight_floor_in: 0.05                         # blend weight = 1 / (corrected mean abs block error + this)
+  # resort point -> the SNOTEL point its canyon's water is fitted on (owner 2026-12-28): its water x NWS statement
+  # water at the resort / that SNOTEL's (cwx.py step 4). 5 storms to 12/27: Brighton Crest ~1.5x Brighton SNOTEL,
+  # Solitude ~1.8x Mill-D North
+  statement_factor: {brighton: brighton_snotel, solitude: solitude_snotel}
   # CWXE, our ensemble (owner 2026-12-25; cwxe.py): each ensemble's members corrected like CWX, one vote each
   ensemble:
     parents: {GEFS: GFS, ENS: IFS, GEPS: GDPS, RRFSENS: RRFS}   # ensemble -> the model whose CWX multiplier it starts from

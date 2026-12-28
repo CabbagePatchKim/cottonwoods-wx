@@ -420,7 +420,7 @@ def level_blocks(st, fc: pd.DataFrame, cfg: dict, point: str) -> dict:
             part = bool(s["valid_start"].min() > bs or s["valid_end"].max() < be)
             f, n = _level(s, "freezing_level_m"), _level(s, "snow_level_m")
             cells.append((f, n, part))
-            if not part:
+            if not part and kind_of(model) != "ours":        # CWX is built from these: shown, never in the median
                 fz[i].append(f)
                 sn[i].append(n)
         runs.append((model, gp["init"].iloc[0], cells))
@@ -823,15 +823,19 @@ def guide_html(cfg: dict, now, storms: pd.DataFrame | None = None, binned: pd.Da
                                    f"band they go on at the average rate of the members still running, so a family "
                                    f"ending never pulls the totals down. Snow: every CWXE member uses CWX's "
                                    f"snow per inch of water, so its spread is the water's, not the temperatures'."),
-            ("Freezing level (plots)", f"Height above sea level, every 6 h: the median of the deterministic models' newest runs and the RRFS "
+            ("Freezing and snow level (plots)", f"Height above sea level, every 6 h. <b>Blue</b> = freezing level (0 &deg;C), "
+                                       f"<b>green</b> = snow level (drawn in front). First chart: each the median of the deterministic models' newest runs and the RRFS "
                                        f"ensemble members (runs up to {cfg['plots']['level_max_age_hours']} h older "
-                                       f"than the newest), bars = their {pb[0]}th–{pb[1]}th percentile; dashed = the point's "
+                                       f"than the newest); blue bars = the freezing level's {pb[0]}th–{pb[1]}th percentile. "
+                                       f"Second chart: CWX's own freezing / snow level, the weighted median of the "
+                                       f"models it blends with the same weights as its water, on the same scale. Black dashed = the point's "
                                        f"elevation. GEFS / ENS / GEPS store no temperatures here, so they're not in "
                                        f"it. Grey dotted = the model terrain height (median of the models' ground at the "
                                        f"point): below it the models have no air, so a level there is EXTRAPOLATED from "
                                        f"each model's 2 m temperature, warming "
                                        f"{cfg['plots']['below_ground_lapse_c_per_km']:g} &deg;C per km going down "
-                                       f"(the numbers table counts them)."),
+                                       f"(the numbers table counts them); for the snow level that estimate is an "
+                                       f"upper bound."),
             ("Snow-to-liquid ratio", f"Inches of snow per inch of water in each 6 h step with at least "
                            f"{cfg['plots']['ratio_min_water_in']:g}\" water: CWX's (corrected, the dots) and the "
                            f"raw models' {pb[0]}th–{pb[1]}th percentile (blue band, Kuchera uncorrected, ran high this season). "

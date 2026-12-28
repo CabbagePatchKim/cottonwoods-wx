@@ -23,7 +23,7 @@ import pandas as pd
 from cottonwoods import cwx, cwxe, storms
 from cottonwoods.archive.forecasts import load_forecasts, run_path
 from cottonwoods.archive.io import write_df
-from cottonwoods.archive.obs import load_rap, load_snotel, load_soundings
+from cottonwoods.archive.obs import load_rap, load_snotel, load_soundings, load_totals
 from cottonwoods.config import ARCHIVE_DIR, PROCESSED_DIR, load_config
 from cottonwoods.obs.sounding import summarize
 
@@ -39,13 +39,14 @@ table = storms.load_storms()
 blocks, scores = storms.load_block_scores(), storms.load_scores()
 bp = PROCESSED_DIR / "bin_scores.csv"
 binned = pd.read_csv(bp, dtype={"storm_id": str}) if bp.exists() else pd.DataFrame()
+totals = load_totals()       # NWS statement totals: the resort water factor (cwx.statement_factor)
 params_dir = ARCHIVE_DIR / "cwx"
 
 
 def keep(df: pd.DataFrame) -> pd.DataFrame:
     """Only what CWX reads, at the config points (coarse models also store their grid cells)."""
     cols = ["model", "init", "member", "valid_start", "valid_end", "point", "qpf_mm", "snow_in",
-            "u_700_ms", "v_700_ms", "t_700_k"]
+            "u_700_ms", "v_700_ms", "t_700_k", "freezing_level_m", "snow_level_m", "z_ground_m", "t2m_k"]
     return df[df["point"].isin(cfg["points"])][[x for x in cols if x in df.columns]] if not df.empty else df
 
 
@@ -54,7 +55,7 @@ ENS_MODELS = list(c["ensemble"]["parents"])
 
 def make(fc: pd.DataFrame, fe: pd.DataFrame, cycle, available=None, quiet=False) -> tuple[int, int]:
     """Build and save this cycle's CWX run, then CWXE from it: (CWX made, CWXE made)."""
-    p = cwx.fit(table, blocks, binned, cfg, available or now)
+    p = cwx.fit(table, blocks, binned, cfg, available or now, scores, totals)
     run = cwx.build(fc, p, cfg, cycle, available)
     if run.empty:
         if not quiet:

@@ -112,3 +112,33 @@ def test_deer_valley_is_an_internal_back_side_point_beside_park_city():
     assert dv["internal"] and dv["elev_ft"] == 9100 and abs(dv["lon"] + 111.4974) < 1e-3
     assert "park_city" in feed.public_points(cfg) and "deer_valley" not in feed.public_points(cfg)
     assert cfg["cwx"]["canyons"]["deer_valley"] == "back" and "deer_valley" in cfg["plots"]["points"]
+
+
+def test_the_models_and_cwx_levels_are_separate_charts_with_the_snow_level_in_front():
+    # owner 2026-12-28: freezing level blue, snow level green and drawn over it; models' medians and CWX apart
+    cfg = make_cfg()
+    pc = cfg["plots"]
+    g = _det("GFS", [1.0] * 4, fz_m=[2000.0] * 4).assign(snow_level_m=1800.0)
+    fz = plots.freezing(g, "alta", (10, 90), pc["below_ground_lapse_c_per_km"])
+    sn = plots.freezing(g, "alta", (10, 90), pc["below_ground_lapse_c_per_km"], "snow_level_m")
+    assert abs(sn["med"].iloc[0] - 1800 * 3.28084) < 1
+    cx = _det("CWX", [1.0] * 4).assign(freezing_level_m=2100.0, snow_level_m=1900.0)
+    t1 = T0 + 30 * H
+    yr = plots.level_range(fz, sn, plots._cwx_levels(cx, T0, t1), 9662, T0, t1)
+    models = plots.level_chart(fz, sn, 9662, T0, t1, (10, 90), "Alta", yr)
+    assert models.index('class="mean"') < models.index('class="snowl"')        # snow level drawn after: in front
+    assert "Snow level, model median" in models and "CWX" not in models
+    mine = plots.cwx_level_chart(cx, 9662, T0, t1, "Alta", yr)
+    assert mine.index('class="mean"') < mine.index('class="snowl"') and "6,890" in mine     # 2,100 m in feet
+    assert "Snow level, model median" not in mine and "CWX snow level" in mine
+    assert "No CWX levels" in plots.cwx_level_chart(_det("CWX", [1.0] * 4), 9662, T0, t1, "Alta", yr)   # before 12/28
+
+
+def test_new_statement_sites_read_brighton_crest_solitude_and_deer_valley():
+    from cottonwoods.obs import pns
+    from cottonwoods.config import load_config
+    sites = load_config()["pns"]["sites"]
+    # the parser drops the " - 9500 ft" elevation before matching
+    for name, site in (("Brighton Crest", "brighton"), ("Solitude", "solitude"), ("Deer Valley - Ontario", "deer_valley"),
+                       ("Silver Lake Brighton", None), ("Solitude Honeycomb Peak", None), ("Alta - Collins", "alta")):
+        assert pns._site(name, sites) == site, name

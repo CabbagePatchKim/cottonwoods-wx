@@ -128,3 +128,39 @@ def test_cwx_has_its_own_row_first_and_stays_out_of_the_medians():
     blk = report.storm_block_lines(st, fc, cfg)
     med = next(ln for ln in blk if ln.startswith("median"))
     assert blk[2].startswith("CWX") and "80" not in med                           # GFS 8" blocks: median from GFS only
+
+
+def test_cwx_levels_are_the_blends_weighted_median_with_a_cold_model_estimated_under_its_terrain():
+    # owner 2026-12-28: CWX carries a freezing and a snow level
+    cfg = make_cfg()
+    p = cwx.fit(pd.DataFrame(), pd.DataFrame(), pd.DataFrame(), cfg, C)
+    lv = lambda run, f, s, zg=1500.0, t2=np.nan: run.assign(freezing_level_m=f, snow_level_m=s, z_ground_m=zg,  # noqa: E731
+                                                            t2m_k=t2)
+    # HRRR's levels sit at its 2,900 m ground with -6.5 C at 2 m: estimated 1,000 m lower (6.5 C / km)
+    fc = pd.concat([lv(_run("GFS", C), 2000.0, 1700.0), lv(_run("IFS", C), 2400.0, 2100.0),
+                    lv(_run("HRRR", C, hours=18, step=1), 2900.0, 2900.0, 2900.0, 273.15 - 6.5)], ignore_index=True)
+    a = cwx.build(fc, p, cfg, C)
+    a = a[a["point"] == "alta"].set_index("lead_hr")
+    assert abs(a.at[6.0, "freezing_level_m"] - 2000.0) < 1e-6       # median of 2,000 / 2,400 / 1,900 (estimated)
+    assert abs(a.at[6.0, "snow_level_m"] - 1900.0) < 1e-6           # median of 1,700 / 2,100 / 1,900
+    assert abs(a.at[24.0, "freezing_level_m"] - 2000.0) < 1e-6      # HRRR ended: GFS and IFS, equal weight -> the lower
+    assert a["freezing_level_m"].notna().all()
+
+
+def test_brighton_and_solitude_water_scale_by_the_nws_statement_over_their_snotel():
+    # owner 2026-12-28: the resort is wetter than the SNOTEL its canyon's water is fitted on
+    cfg = make_cfg()
+    s, e = pd.Timestamp("2026-12-10 00:00"), pd.Timestamp("2026-12-11 00:00")
+    st = pd.DataFrame([{"storm_id": "s0", "status": "verified", "point": "alta", "fc_start": s, "fc_end": e,
+                        "final_start": s, "final_end": e, "fc_flow": "NW cold -12C 100%"}])
+    scores = pd.DataFrame([{"storm_id": "s0", "point": "brighton_snotel", "obs_water_in": 1.0},
+                           {"storm_id": "s0", "point": "solitude_snotel", "obs_water_in": 0.5}])
+    totals = pd.DataFrame([{"site": "brighton", "source": "nws statement", "start_utc": s, "end_utc": e,
+                            "issued_utc": e, "new_snow_in": 20.0, "water_in": 1.5, "notes": ""}])
+    p = cwx.fit(st, pd.DataFrame(), pd.DataFrame(), cfg, C, scores, totals)
+    assert abs(p["statement"]["brighton"] - (1.5 + 1.0) / (1.0 + 1.0)) < 1e-9     # pulled toward 1 by 1" of water
+    assert "solitude" not in p["statement"]                                        # no statement there
+    fc = _run("GFS", C, points=("brighton", "brighton_snotel"))
+    run = cwx.build(fc, p, cfg, C).set_index(["point", "lead_hr"])
+    assert abs(run.at[("brighton", 6.0), "qpf_mm"] / run.at[("brighton_snotel", 6.0), "qpf_mm"] - 1.25) < 1e-9
+    assert cwx.fit(st, pd.DataFrame(), pd.DataFrame(), cfg, C)["statement"] == {}  # without totals: none
