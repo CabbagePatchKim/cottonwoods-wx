@@ -84,6 +84,32 @@ def test_water_multipliers_are_pulled_toward_their_parent_and_capped():
     assert cwx.water_mult(few, "RRFS", 0, "lcc", "NW") == 1.0
 
 
+def test_the_flow_prior_sets_where_a_canyon_and_flow_start_and_the_season_moves_it():
+    cfg = make_cfg()
+    k, cap = cfg["cwx"]["water_shrink_in"], cfg["cwx"]["water_cap"]
+    cfg["cwx"]["flow_prior"] = {"back": {"S/E": 1.5}}
+    st = _storms(C - pd.Timedelta(days=5))
+    # no storms yet: the back side in S/E flow is x1.5, every other flow / canyon x1
+    p0 = cwx.fit(pd.DataFrame(), pd.DataFrame(), pd.DataFrame(), cfg, C)
+    assert cwx.water_mult(p0, "GFS", 0, "back", "S/E") == 1.5
+    assert cwx.water_mult(p0, "GFS", 0, "back", "NW") == 1.0 and cwx.water_mult(p0, "GFS", 0, "lcc", "S/E") == 1.0
+    # fitted back multiplier, S/E never seen this season: the canyon's x1.5, capped
+    p = cwx.fit(st, _blocks("GFS", 0.5, 1.0, 4, point="park_city", regime="NW cold"), pd.DataFrame(), cfg, C)
+    m2 = p["water"]["GFS|0|back"]
+    assert abs(cwx.water_mult(p, "GFS", 0, "back", "S/E") - min(m2 * 1.5, cap[1])) < 1e-9
+    assert cwx.water_mult(p, "GFS", 0, "back", "NW") == p["water"]["GFS|0|back|NW"]
+    # S/E blocks this season: pulled toward the canyon's x1.5 instead of the canyon's
+    se = cwx.fit(st, pd.concat([_blocks("GFS", 0.5, 1.0, 4, point="park_city", regime="NW cold"),
+                                _blocks("GFS", 0.2, 0.2, 1, point="park_city", regime="S/E warm", storm="s0")]),
+                 pd.DataFrame(), cfg, C)
+    m2 = se["water"]["GFS|0|back"]
+    want = (0.2 + k * min(m2 * 1.5, cap[1])) / (0.2 + k)
+    assert abs(se["water"]["GFS|0|back|S/E"] - want) < 1e-9
+    # params saved before the prior existed replay as they were
+    old = {k_: v for k_, v in p.items() if k_ not in ("flow_prior", "water_cap")}
+    assert cwx.water_mult(old, "GFS", 0, "back", "S/E") == p["water"]["GFS|0|back"]
+
+
 def test_corrected_water_and_the_snow_ratio_scale_reach_the_run():
     cfg = make_cfg()
     st = _storms(C - pd.Timedelta(days=5))

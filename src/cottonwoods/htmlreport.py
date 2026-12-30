@@ -612,6 +612,17 @@ def noaa_html(ghcn: pd.DataFrame | None, storms: pd.DataFrame, cfg: dict, now) -
     return "".join(out)
 
 
+_CANYON_NAMES = {"back": "the Wasatch back (Park City, Deer Valley)", "lcc": "Little Cottonwood",
+                 "bcc": "Big Cottonwood"}
+
+
+def _flow_prior_text(cw: dict) -> str:
+    """'the Wasatch back (Park City, Deer Valley) in S/E flow x1.5' from config cwx.flow_prior ('none' if empty)."""
+    parts = [f"{_CANYON_NAMES.get(cy, cy)} in {fl} flow x{v:g}" for cy, fls in (cw["flow_prior"] or {}).items()
+             for fl, v in fls.items()]
+    return "; ".join(parts) or "none"
+
+
 def _guide_table(rows: list[tuple[str, str]]) -> str:
     return "<dl>" + "".join(f"<dt>{t}</dt><dd>{d}</dd>" for t, d in rows) + "</dl>"
 
@@ -711,7 +722,9 @@ def guide_html(cfg: dict, now, storms: pd.DataFrame | None = None, binned: pd.Da
                                       "0.1\"; hover or long-press it for which models those are."),
             ("CWX", f"Our own forecast (v0, rolling): the newest run of {', '.join(cw['models'])}, each one's water "
                     f"scaled by what verified storms showed for that model, lead time (bands to "
-                    f"{', '.join(str(h) for h in cw['lead_bands_hours'])} h), canyon and forecast flow, and its snow by a "
+                    f"{', '.join(str(h) for h in cw['lead_bands_hours'])} h), canyon and forecast flow (a few "
+                    f"canyon x flow pairs start from what past winters showed instead of no change: "
+                    f"{_flow_prior_text(cw)}), and its snow by a "
                     f"snow-ratio scale fitted on Alta's observed snow; then blended, more weight to the models that "
                     f"erred least (one vote per family). Only storms verified at least {cw['verified_delay_hours']} h "
                     f"before a run teach it; with few storms it stays close to the plain models (limits "

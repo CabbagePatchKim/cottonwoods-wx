@@ -263,6 +263,11 @@ cwx:
   verified_delay_hours: 12                      # a storm counts for fitting this long after its observed end
   water_shrink_in: 1.0                          # pseudo-inches of forecast water pulling each multiplier to its parent
   water_cap: [0.5, 2.5]                         # multiplier limits
+  # canyon -> {forecast flow: factor}: where a canyon x flow multiplier starts (its parent canyon multiplier x this)
+  # before the season's own blocks move it (owner 2026-12-30). back S/E: 4 backfill winters (2022-23 .. mid 2024-25,
+  # GFS / IFS / HRRR at Thaynes Canyon, each model's own back ratio taken out): S/E 1.76 (10-90% 1.34-2.14, 20
+  # storms); set near the low end. SW 1.07 / NW 0.92 / W 0.85 left at 1; N 0.60 too thin (2.9" observed in all)
+  flow_prior: {back: {S/E: 1.5}}
   slr_point: alta                               # snow ratio fitted on Collins totals here (snow / SNOTEL water)
   slr_min_water_in: 0.2                         # storms with less observed water don't fit the snow ratio
   slr_shrink_storms: 3                          # pseudo-storms pulling the snow-ratio scale to its parent

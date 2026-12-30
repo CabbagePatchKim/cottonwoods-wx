@@ -131,6 +131,13 @@ Storms, verification, reports
   verified storms against the SAME observed water the models got. NEVER push CWX runs / scores to the bucket before
   a release with this code is live: older code takes an unknown model as deterministic (kind_of), so CWX would set
   storm windows and enter medians. A backfill-trained version (season-out, per LEARNING_PLAN) comes later beside it.
+  FLOW PRIOR (owner 2026-12-30, in main, not released): config cwx.flow_prior {back: {S/E: 1.5}}: a canyon x flow
+  multiplier starts at its canyon multiplier x the factor (fitted or not; cwx.flow_factor / with_flow_prior; stored
+  in params as flow_prior + water_cap, so older params replay unchanged); CWXE via its parent and its own canyon
+  level. Evidence: 4 backfill winters (2022-23 .. mid 2024-25; no park_city point in later backfill runs), GFS / IFS /
+  HRRR 12 h blocks at Thaynes, each model's own back ratio taken out: S/E 1.76 (10-90% 1.34-2.14, 20 storms), SW
+  1.07, NW 0.92, W 0.85, N 0.60 (only 2.9" observed: not used). Season to 12/30: back S/E multipliers ~1.15-1.9 ->
+  ~1.5-2.4. Script: scratch back_by_flow.py (not in git).
 - CWXE, OUR ENSEMBLE (owner 2026-12-25; `cwxe.py`, built by `scripts/cwx.py` right after CWX, config cwx.ensemble):
   cwx.ensemble.per_family WHOLE members drawn from each of GEFS / ENS / GEPS / RRFSENS (one vote each), water x the
   ensemble's own multiplier (fitted from storm_scores member means; parent's CWX multiplier until it has storms),

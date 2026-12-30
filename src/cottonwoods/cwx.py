@@ -6,6 +6,8 @@ One run per 6 h cycle (config cwx), built from the newest archived run of each b
    (owner 2026-10-29: group by the storm's regime, never each model's own flow). Fitted from the 12 h block scores of
    storms verified before the run: observed / forecast water, each level pulled toward its parent (model x lead band
    -> + canyon -> + flow, the top one toward 1) by cwx.water_shrink_in pseudo-inches, capped (cwx.water_cap).
+   FLOW PRIOR (owner 2026-12-30, cwx.flow_prior): a canyon x flow measured in the backfill (back side in S/E flow)
+   starts at its canyon multiplier x that factor instead of the canyon multiplier, fitted or not (flow_factor).
 2. SNOW: each model's own snow (our Kuchera, per step) x the same water multiplier x a snow-ratio scale for the step's
    700 mb band, fitted at cwx.slr_point from verified storms' observed snow / SNOTEL water vs the models' snow /
    water, the band's scale pulled toward the all-storm scale and that toward 1 (cwx.slr_shrink_storms), capped.
@@ -18,7 +20,7 @@ One run per 6 h cycle (config cwx), built from the newest archived run of each b
    model's steps in the step, median). A level under a model's terrain is its free-air crossing (derive version 3);
    one stuck at its ground (below every level it has) is estimated from its 2 m temperature, as the Plots page
    does, so it can't hold the median up.
-No verified storms yet -> every multiplier and scale is 1 and the weights are equal: CWX = a plain blend.
+No verified storms yet -> every multiplier and scale is 1 (x the flow prior) and the weights are equal: a plain blend.
 Inputs are forecast-time only (plan rule 2): the observed regime is never used. Season 2026-27 to 12/23 (13 storms):
 water ~0.5-0.9 of observed in Little Cottonwood, our Kuchera ratio ~35% above Collins in every storm.
 """
@@ -76,7 +78,8 @@ def fit(storms: pd.DataFrame, block_scores: pd.DataFrame, bin_scores: pd.DataFra
     c = cfg["cwx"]
     ids = verified_ids(storms, asof, cfg)
     p = {"asof": str(pd.Timestamp(asof)), "storms": sorted(ids), "water": {}, "weights": {}, "slr": {},
-         "statement": {}}
+         "statement": {}, "water_cap": list(c["water_cap"]),
+         "flow_prior": {f"{cy}|{fl}": float(v) for cy, fls in (c["flow_prior"] or {}).items() for fl, v in fls.items()}}
     k = block_scores
     if ids and not k.empty:
         k = k[k["storm_id"].astype(str).isin(ids) & k["model"].isin(c["models"]) & k["point"].isin(c["canyons"])]
@@ -123,8 +126,9 @@ def _fit_water(k: pd.DataFrame, p: dict, cfg: dict) -> None:
         for cy, g2 in g.groupby("canyon"):
             m2 = w[f"{m}|{b}|{cy}"] = _shrunk(g2["obs"].sum(), g2["fc"].sum(), m1, kk, cap)
             for fl, g3 in g2.groupby("flow"):
-                if fl:
-                    w[f"{m}|{b}|{cy}|{fl}"] = _shrunk(g3["obs"].sum(), g3["fc"].sum(), m2, kk, cap)
+                if fl:   # pulled toward the canyon's multiplier x the flow prior (1 where there is none)
+                    w[f"{m}|{b}|{cy}|{fl}"] = _shrunk(g3["obs"].sum(), g3["fc"].sum(),
+                                                      float(np.clip(m2 * flow_factor(p, cy, fl), *cap)), kk, cap)
     corr = blk["fc"] * [water_mult(p, m, b, cy, fl) for m, b, cy, fl in zip(blk["model"], blk["band"],
                                                                             blk["canyon"], blk["flow"])]
     err = (corr - blk["obs"]).abs().groupby([blk["model"], blk["band"]]).mean()
@@ -156,12 +160,26 @@ def _fit_slr(storms: pd.DataFrame, b: pd.DataFrame, ids: set[str], p: dict, cfg:
 
 def water_mult(p: dict, model: str, band: int, canyon: str, flow: str) -> float:
     """The most specific fitted multiplier there is (model x band x canyon x flow, then without the flow, then
-    model x band); 1 when the model has none yet."""
+    model x band); 1 when the model has none yet. Without a fitted flow level, x the flow prior (flow_factor)."""
     w = p["water"]
-    for key in (f"{model}|{band}|{canyon}|{flow}", f"{model}|{band}|{canyon}", f"{model}|{band}"):
-        if key in w:
-            return w[key]
-    return 1.0
+    key = f"{model}|{band}|{canyon}|{flow}"
+    if key in w:
+        return w[key]
+    return with_flow_prior(p, next((w[k] for k in (f"{model}|{band}|{canyon}", f"{model}|{band}") if k in w), 1.0),
+                           canyon, flow)
+
+
+def flow_factor(p: dict, canyon: str, flow: str) -> float:
+    """The flow prior of a canyon x flow (cwx.flow_prior, stored in the params); 1 where there is none (and in
+    params saved before it existed, so old runs replay as they were)."""
+    return (p.get("flow_prior") or {}).get(f"{canyon}|{flow}", 1.0) if flow else 1.0
+
+
+def with_flow_prior(p: dict, mult: float, canyon: str, flow: str) -> float:
+    """A canyon-level (or coarser) multiplier carried to a flow with no fitted level of its own: x its flow prior,
+    within the params' water_cap."""
+    f = flow_factor(p, canyon, flow)
+    return mult if f == 1.0 else float(np.clip(mult * f, *p["water_cap"]))
 
 
 def slr_scale(p: dict, temp_band: str) -> float:

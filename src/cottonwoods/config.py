@@ -51,7 +51,7 @@ REQUIRED = {
     "probs": ["water_in", "families", "lagged"],
     "uu": ["guidance_url", "files", "ensemble_url", "timeout_s"],
     "cwx": ["models", "families", "regime_models", "canyons", "step_hours", "pass_after_cycle_hours", "lead_bands_hours", "max_input_age_hours",
-            "verified_delay_hours", "water_shrink_in", "water_cap", "slr_point", "slr_min_water_in",
+            "verified_delay_hours", "water_shrink_in", "water_cap", "flow_prior", "slr_point", "slr_min_water_in",
             "slr_shrink_storms", "slr_cap", "weight_floor_in", "ensemble"],
     "timeheight": ["base_url", "files", "sites", "timeout_s", "user_agent", "top_hpa", "rh_moist",
                    "moist_base_max_agl_m", "dgz_c", "stab_top_hpa", "front_hpa", "conv_min_depth_m",

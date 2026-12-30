@@ -24,7 +24,7 @@ import pandas as pd
 from . import regimes
 from .archive.forecasts import DERIVE_VERSION
 from .cwx import HOUR, _block_sums, _flow, _ref_blocks, _shrunk, inputs as det_inputs, lead_band, verified_ids, \
-    water_mult
+    water_mult, with_flow_prior
 from .models.registry import REGISTRY
 from .storms import statement_points
 
@@ -67,11 +67,13 @@ def fit(storms: pd.DataFrame, storm_scores: pd.DataFrame, det: dict, cfg: dict, 
 
 
 def ens_mult(p: dict, det: dict, cfg: dict, model: str, band: int, canyon: str, flow: str) -> float:
-    """This ensemble's own multiplier where fitted (with flow, then without), else its parent's CWX multiplier."""
+    """This ensemble's own multiplier where fitted (with flow, then without: x the CWX params' flow prior), else its
+    parent's CWX multiplier."""
     w = p["water"]
-    for key in (f"{model}|{band}|{canyon}|{flow}", f"{model}|{band}|{canyon}"):
-        if key in w:
-            return w[key]
+    if f"{model}|{band}|{canyon}|{flow}" in w:
+        return w[f"{model}|{band}|{canyon}|{flow}"]
+    if f"{model}|{band}|{canyon}" in w:
+        return with_flow_prior(det, w[f"{model}|{band}|{canyon}"], canyon, flow)
     return water_mult(det, cfg["cwx"]["ensemble"]["parents"][model], band, canyon, flow)
 
 

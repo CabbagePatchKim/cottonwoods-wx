@@ -53,6 +53,16 @@ def test_an_ensemble_without_its_own_history_uses_its_parents_cwx_multiplier():
     assert cwxe.ens_mult(pe, p, cfg, "GEPS", 0, "lcc", "NW") == 1.2           # its own once fitted
 
 
+def test_the_ensembles_get_the_cwx_flow_prior_too():
+    cfg = make_cfg()
+    cfg["cwx"]["flow_prior"] = {"back": {"S/E": 1.5}}
+    p, pe = _plain(cfg)
+    assert cwxe.ens_mult(pe, p, cfg, "GEFS", 1, "back", "S/E") == 1.5         # via its parent's CWX multiplier
+    pe["water"]["GEFS|1|back"] = 1.2
+    assert abs(cwxe.ens_mult(pe, p, cfg, "GEFS", 1, "back", "S/E") - 1.8) < 1e-9   # its own canyon level x1.5
+    assert cwxe.ens_mult(pe, p, cfg, "GEFS", 1, "back", "SW") == 1.2
+
+
 def test_the_ensembles_own_multiplier_comes_from_verified_storms_mean_of_members():
     cfg = make_cfg()
     k = cfg["cwx"]["water_shrink_in"]
