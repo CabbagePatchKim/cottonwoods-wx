@@ -121,7 +121,7 @@ ensemble water up (GEFS +0.16", ENS +0.04"); snow starts later in 1.") and the t
   cross-barrier wind rises (pillows agree: not undercatch); onset: no signal yet.
   FOUR WINTERS (12/30, timeheight_scores.py, 101 storms, 463 wet 6 h blocks): the cross-barrier wind signal did NOT
   hold (Thaynes / Brighton 0.74 / 0.72 / 0.77 by wind; Froude flat); 650 mb direction does (S-SW 0.99, W 0.69, NW 0.66,
-  N 0.39) -> CWX flow prior back S/E 1.5. Dry gap > 750 m in the RAP analysis (15 blocks): Alta still 0.41" / block,
+  N 0.39) -> CWX flow prior back S/E 1.5, then OFF (no better out of sample). Dry gap > 750 m in the RAP analysis (15 blocks): Alta still 0.41" / block,
   models ~0.02-0.15 of it and 1-4 h LATE (opposite of the overrunning idea; likely low cloud the models miss). The
   runs' own forecast dry gap: no signal. 2025-26-only outputs kept in aside/timeheight_2025-26_only.
 

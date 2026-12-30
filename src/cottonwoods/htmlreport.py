@@ -617,10 +617,12 @@ _CANYON_NAMES = {"back": "the Wasatch back (Park City, Deer Valley)", "lcc": "Li
 
 
 def _flow_prior_text(cw: dict) -> str:
-    """'the Wasatch back (Park City, Deer Valley) in S/E flow x1.5' from config cwx.flow_prior ('none' if empty)."""
+    """' (... start from what past winters showed: the Wasatch back (Park City, Deer Valley) in S/E flow x1.5)' from
+    config cwx.flow_prior; '' when it is off (empty)."""
     parts = [f"{_CANYON_NAMES.get(cy, cy)} in {fl} flow x{v:g}" for cy, fls in (cw["flow_prior"] or {}).items()
              for fl, v in fls.items()]
-    return "; ".join(parts) or "none"
+    return (f" (a few canyon x flow pairs start from what past winters showed instead of no change: "
+            f"{'; '.join(parts)})") if parts else ""
 
 
 def _guide_table(rows: list[tuple[str, str]]) -> str:
@@ -722,9 +724,8 @@ def guide_html(cfg: dict, now, storms: pd.DataFrame | None = None, binned: pd.Da
                                       "0.1\"; hover or long-press it for which models those are."),
             ("CWX", f"Our own forecast (v0, rolling): the newest run of {', '.join(cw['models'])}, each one's water "
                     f"scaled by what verified storms showed for that model, lead time (bands to "
-                    f"{', '.join(str(h) for h in cw['lead_bands_hours'])} h), canyon and forecast flow (a few "
-                    f"canyon x flow pairs start from what past winters showed instead of no change: "
-                    f"{_flow_prior_text(cw)}), and its snow by a "
+                    f"{', '.join(str(h) for h in cw['lead_bands_hours'])} h), canyon and forecast flow"
+                    f"{_flow_prior_text(cw)}, and its snow by a "
                     f"snow-ratio scale fitted on Alta's observed snow; then blended, more weight to the models that "
                     f"erred least (one vote per family). Only storms verified at least {cw['verified_delay_hours']} h "
                     f"before a run teach it; with few storms it stays close to the plain models (limits "

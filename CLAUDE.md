@@ -138,6 +138,10 @@ Storms, verification, reports
   HRRR 12 h blocks at Thaynes, each model's own back ratio taken out: S/E 1.76 (10-90% 1.34-2.14, 20 storms), SW
   1.07, NW 0.92, W 0.85, N 0.60 (only 2.9" observed: not used). Season to 12/30: back S/E multipliers ~1.15-1.9 ->
   ~1.5-2.4. Script: scratch back_by_flow.py (not in git).
+  SWITCHED OFF the same day (owner: flow_prior {}; code kept): leave-one-winter-out it fixed the S/E total in 2 of 3
+  winters but not block / storm error (2023-24 0.066 -> 0.073", 2024-25 0.14 -> 0.27": models already wet), fitted
+  factor 1.36-1.91. Off = identical multipliers to the code before it (CWX + CWXE, 3 dates, 324 keys each).
+  Retest with 2025-26 Park City backfilled (needs re-fetching those runs) or after this season.
 - CWXE, OUR ENSEMBLE (owner 2026-12-25; `cwxe.py`, built by `scripts/cwx.py` right after CWX, config cwx.ensemble):
   cwx.ensemble.per_family WHOLE members drawn from each of GEFS / ENS / GEPS / RRFSENS (one vote each), water x the
   ensemble's own multiplier (fitted from storm_scores member means; parent's CWX multiplier until it has storms),

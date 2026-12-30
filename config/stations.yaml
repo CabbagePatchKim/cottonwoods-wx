@@ -266,8 +266,11 @@ cwx:
   # canyon -> {forecast flow: factor}: where a canyon x flow multiplier starts (its parent canyon multiplier x this)
   # before the season's own blocks move it (owner 2026-12-30). back S/E: 4 backfill winters (2022-23 .. mid 2024-25,
   # GFS / IFS / HRRR at Thaynes Canyon, each model's own back ratio taken out): S/E 1.76 (10-90% 1.34-2.14, 20
-  # storms); set near the low end. SW 1.07 / NW 0.92 / W 0.85 left at 1; N 0.60 too thin (2.9" observed in all)
-  flow_prior: {back: {S/E: 1.5}}
+  # storms); SW 1.07 / NW 0.92 / W 0.85; N 0.60 too thin (2.9" observed in all).
+  # OFF (owner 2026-12-30): leave-one-winter-out, back S/E x1.5 fixed the S/E total in 2 of 3 winters but made blocks
+  # and storm totals no better (2023-24 0.066 -> 0.073", 2024-25 0.14 -> 0.27": already too wet) and the fitted factor
+  # ran 1.36-1.91. Retest with 2025-26 Park City backfilled or after this season before turning it on: {back: {S/E: x}}
+  flow_prior: {}
   slr_point: alta                               # snow ratio fitted on Collins totals here (snow / SNOTEL water)
   slr_min_water_in: 0.2                         # storms with less observed water don't fit the snow ratio
   slr_shrink_storms: 3                          # pseudo-storms pulling the snow-ratio scale to its parent
