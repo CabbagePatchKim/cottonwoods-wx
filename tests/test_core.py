@@ -291,3 +291,39 @@ def test_a_level_stored_at_the_model_ground_reads_as_below_ground():
     assert below_ground(2831.0, 2829.0) and not below_ground(2900.0, 2829.0) and not below_ground(np.nan, 2829.0)
     s = below_ground(pd.Series([2831.0, 3100.0, np.nan], index=[5, 6, 7]), pd.Series([2829.0, 2829.0, 2829.0], index=[5, 6, 7]))
     assert s.tolist() == [True, False, False] and list(s.index) == [5, 6, 7]
+
+
+def test_a_cold_2m_layer_under_warm_air_aloft_gives_the_free_air_freezing_level():
+    # owner 2026-12-29: IFS 00z 12/29 at Alta: 2 m -1.1 C at its 7,079 ft ground, +7.8 C at 850 mb, -0.3 C at 700 mb
+    # (no 800 / 750 mb), so the profile from the ground never crossed and 7,085 ft was stored; balloon 9,725 ft
+    from cottonwoods.profile import below_ground
+    ifs = [850, 700, 600, 500]
+    row = make_row(t700_c=-0.3, rh=60.0, t2m_c=-1.1)
+    out = profile.station_profile(row, ifs, z_station_m=2945.0, pcfg=PCFG)
+    z = profile.level_heights(ifs, {lev: row[f"t_{lev}_k"] for lev in ifs}, {500: row["z_500_m"]})
+    assert out["z_ground_m"] + 500 < out["freezing_level_m"] < z[700]          # between 850 and 700, in the free air
+    assert not below_ground(out["freezing_level_m"], out["z_ground_m"])
+    # the station's own snow / rain is still from the profile: the same as before the fix
+    assert out["t_stn_c"] < 0 and out["snow_frac"] == 1.0
+    # whole column below freezing, free air too: still the ground (unknown, below every level)
+    cold = profile.station_profile(make_row(t700_c=-15.0, t2m_c=-20.0), LEVS, z_station_m=2945.0, pcfg=PCFG)
+    assert below_ground(cold["freezing_level_m"], cold["z_ground_m"])
+    assert below_ground(cold["snow_level_m"], cold["z_ground_m"])
+
+
+def test_a_free_air_level_under_the_model_terrain_is_a_real_value_not_the_ground():
+    # HRRR-like: ground ~715 mb (~9,300 ft), 2 m -5 C, the free air crosses 0 C between 750 and 700 mb, under it
+    from cottonwoods.profile import below_ground
+    row = make_row(t700_c=-1.6, rh=90.0, psfc=715.0, t2m_c=-5.0, lapse=5.0)
+    out = profile.station_profile(row, LEVS, z_station_m=2945.0, pcfg=PCFG)
+    assert out["freezing_level_m"] < out["z_ground_m"] - 50                     # under its terrain, where 0 C is
+    assert not below_ground(out["freezing_level_m"], out["z_ground_m"])         # a value, not "somewhere below"
+    assert out["snow_level_m"] < out["freezing_level_m"]                         # moist air: wet-bulb level lower
+    assert below_ground(2831.0, 2829.0) and not below_ground(2700.0, 2829.0)    # only AT the ground means unknown
+
+
+def test_rederive_never_touches_our_own_models():
+    # derive_run_fields would give CWX (it has t_700_k) the model snow formula in place of its own
+    from cottonwoods.models.registry import kind_of
+    src = open("scripts/rederive_archive.py", encoding="utf-8").read()
+    assert 'kind_of(model) == "ours"' in src and kind_of("CWX") == kind_of("CWXE") == "ours"

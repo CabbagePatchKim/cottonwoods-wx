@@ -27,8 +27,9 @@ from .io import read_df, suffix_for, write_df
 
 MIN_COMPLETE = 0.90  # a run missing more than 10% of its steps is not archived (cron retries it next time)
 # Bump when derive_run_fields changes what it computes: runs derived by an older version are re-derived by
-# scripts/rederive_archive.py (2: earth-relative winds + the cell blend + surveyed elevations, 2026-10-29)
-DERIVE_VERSION = 2
+# scripts/rederive_archive.py (2: earth-relative winds + the cell blend + surveyed elevations, 2026-10-29; 3: free-air
+# freezing / snow levels where the profile from the ground never crossed, profile._free_air_levels, 2026-12-29)
+DERIVE_VERSION = 3
 # Every column derive_run_fields adds: strip these and derive again to recompute a run (tools/golden.py, fill.py)
 DERIVED = ["tmax_k", "slr_kuchera", "snow_in", "snow_in_raw", "z_ground_m", "t_stn_c", "tw_stn_c", "tw_eff_c",
            "rh_sub", "dry_nudge", "tmax_stn_k", "freezing_level_m", "snow_level_m", "snow_frac", "flow_dir700",

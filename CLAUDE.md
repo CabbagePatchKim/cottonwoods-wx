@@ -163,7 +163,34 @@ Storms, verification, reports
   verified storms, shrunk to 1 (water_shrink_in), on CWX and CWXE water + snow there (12/28: 1.39 / 1.53). pns.sites
   gained Brighton Crest, Solitude, Deer Valley - Ontario; the bucket's pns store needs the season re-read once
   (archive_pns 2026-10-20..) or the factor only sees the last pns.days. The resort points still have no gauge (obs:
-  []): not scored. Plots: two level charts (models' medians, then CWX), blue = freezing, green (--s3) = snow in front, shared scale.
+  []): SCORED ON NWS STATEMENTS from 2026-12-29 (owner; in main, not released): config storms.statement_points
+  [brighton, solitude] -> storms.score_statement_points (statement water = observed water, runs totalled up to the
+  statement's reading; storm totals only, no blocks), storms._score_statements every pass while runs are loaded
+  (re-scores when the rows would change: later statement, widened window); bin_scores take their snow from the same
+  statement; Verified line "observed, NWS statement only". SCORES ONLY: cwxe.fit leaves them out (statement_factor
+  already uses the statement). Store re-read 2016-10..2026-05 for Brighton Crest / Solitude / Deer Valley (local
+  data/ only; bucket push with the release; old copies in aside/pns_pre_full). Laptop backfill: backfill_scores.py
+  --point brighton|solitude -> scores_<winter>_<point>.csv (4 winters: GFS water 0.45 / 0.62 of the statements,
+  IFS 0.31 / 0.44, HRRR 0.64 / 0.84).
+  LEVEL FIX BUILT 12/29 (owner "build the level fix now"; in main, not released; DERIVE_VERSION 3):
+  profile._free_air_levels: a level the ground-up profile never crossed (stored at the ground) becomes the free air's
+  crossing from the pressure levels (under the terrain too); below_ground() = only AT the ground (abs <= 2.5 m);
+  snow / snow_frac / nudge unchanged (checked on 40 real runs: max snow diff 4e-13). rederive_archive.py SKIPS kind
+  "ours" (CWX / CWXE have t_700_k: derive would overwrite their snow). Balloon check, 5 times x 6 models, 0-24 h: mean
+  |error| 1,100 -> 740 ft, models' median 750 -> 410 ft (GFS worse, 500 -> 1,120: its free air really was ~2,000 ft
+  cold 12/27). First pass after the release re-derives ~25 days of bucket runs once. Feed manual "Next version"
+  entry written (snow_level_ft values change). Old CWX runs keep their levels (replay to rebuild).
+  SURFACE FREEZING LEVEL, SECOND CHECK (owner 12/29, in main, not released): verify.surface_freezing_levels = mean
+  TOBS of config verify.surface_levels.snotel_sites (atwater, brighton, mill_d_north, snowbird) + Collins temp_f at
+  their mean elevation, carried to 0 C at lapse_c_per_km 6.5, every 6 h (00/06/12/18Z), >= 3 sites, "below"/"above"
+  (not scored) beyond max_extrapolate_ft 1500 of the stations; surface_freezing_scores (same rules as the balloons,
+  leads <= 168 h) -> data/processed/surface_freezing_scores.csv (merge_freezing_scores); report.render_surface_freezing
+  in verified_latest.txt (PRIVATE: Collins) + "balloon (free air) minus surface level" line; Guide "Mountain
+  stations". Clear cold days are mostly "below" (12/25-12/28: 4 of 13 times scored). WAS: a cold 2 m layer over snow under a warm layer aloft makes
+  station_profile "never cross", so the level is stored as the model's ground although the free air crosses above
+  it (IFS 00z 12/29: stored 7,085 ft, free air 9,810, balloon 9,725); CWX's below-ground estimate from t2m then lands
+  thousands of ft low (12z 12/28: 3,360 vs balloon 7,356). Free-air crossings (pressure levels) match the balloons
+  within ~300 ft median. Plots: two level charts (models' medians, then CWX), blue = freezing, green (--s3) = snow in front, shared scale.
 - PLOTS PAGE (owner 2026-12-25; `plots.py`, `scripts/plots.py`, config plots, pass step "Plots" after Model report,
   skipped by releases without the script): data/reports/plots.html = the viewer's /plots tab. Per point: CWXE water /
   snow plumes (members, mean, 10-90% band) + CWX, freezing level (deterministic newest runs + RRFS ensemble members,

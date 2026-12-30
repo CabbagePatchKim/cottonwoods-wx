@@ -381,7 +381,8 @@ def _level(steps: pd.DataFrame, col: str) -> tuple[float, bool] | None:
 
 
 def _kft(lv: tuple[float, bool] | None, part: bool = False) -> str:
-    """A level as "7.4k" ("<9.3k" = at or below the model's ground there; "*" = the run covers only part of it)."""
+    """A level as "7.4k" ("<9.3k" = below every level the model has: stored at its ground there; "*" = the run
+    covers only part of it)."""
     if lv is None:
         return '<span class="muted">-</span>'
     return f"{'&lt;' if lv[1] else ''}{lv[0] * FT_PER_M / 1000:.1f}k" + ("*" if part else "")
@@ -469,7 +470,7 @@ def levels_html(st, fc: pd.DataFrame, cfg: dict, point: str, label: str) -> str:
             f"<div class='changes'>{level_summary(lb, elev, label)}</div>"
             + _table(["model", "run", *[escape(x) for x in lb["labels"]]], rows)
             + f"<p class='note'>Model rows: freezing level, thousands of feet, median over each 12 h block. "
-              f"&lt; = at or below that model's ground; * = run covers part of the block. <a href='{GUIDE}'>Guide</a>.</p>")
+              f"&lt; = below every level that model has (stored at its ground); * = run covers part of the block. <a href='{GUIDE}'>Guide</a>.</p>")
 
 
 def storm_html(st, fc: pd.DataFrame, cfg: dict, use=None) -> str:
@@ -673,7 +674,7 @@ GUIDE_TERMS = ("bin", "mean", "median", "range", "since last runs", "ensembles w
                "peak", "vs runs", "start moved", "last runs", "observed at alta", "noaa alta", "12 h blocks", "rest", "wet/n",
                "obs so far", "bin score", "check", "false alarm", "season tables", "balloons", "cwx", "cwxe", "geps",
                "plots", "plume", "liquid water equivalent", "snow-to-liquid ratio", "6-hour snowfall",
-               "model terrain height", "extrapolated", "percentile")
+               "model terrain height", "extrapolated", "percentile", "mountain stations")
 
 
 def guide_html(cfg: dict, now, storms: pd.DataFrame | None = None, binned: pd.DataFrame | None = None) -> str:
@@ -757,8 +758,9 @@ def guide_html(cfg: dict, now, storms: pd.DataFrame | None = None, binned: pd.Da
                                "the models covering the whole block, and the sentence follows them through the storm."),
             ("Snow level", f"Height of the {pt['snow_level_tw_c']:g} &deg;C wet-bulb (NWS standard), nudged toward the "
                            f"freezing level in dry air: about where snow reaches. <span class='down'>Red</span> = at or "
-                           f"above the resort: rain or mix possible. &lt;9.3k = at or below that model's ground (real "
-                           f"level lower, unknown)."),
+                           f"above the resort: rain or mix possible. &lt;9.3k = below every level that model has, so "
+                           f"stored at its ground (real level lower, unknown); a level under a model's terrain is "
+                           f"its free air's (like a balloon)."),
             ("Chances", "Share of ensemble members past each water amount; uncalibrated. GEFS / ENS snow borrows their "
                         "deterministic run's snow ratio, so it shows the spread in water only."),
             ("Guidance / Utah Snow Ensemble", "University of Utah output (experimental), shown apart: never in the "
@@ -801,6 +803,10 @@ def guide_html(cfg: dict, now, storms: pd.DataFrame | None = None, binned: pd.Da
                               f"(and Collins's own steady precip)."),
             ("Observed snow", "Alta: Collins hours, else the NWS statement, else a hand total, else 0 if the gauge was "
                               "dry. Other points are scored on water."),
+            ("NWS statement only", "Points with no gauge (" + ", ".join(cfg["storms"].get("statement_points") or [])
+                                   + "): the NWS statement's storm water and snow there are the observed totals, "
+                                   "runs compared up to the statement's reading; storm totals only (no 12 h blocks). "
+                                   "Scored, but never used to correct CWX / CWXE."),
             ("CHECK", f"Collins and the NWS statement differ by at least {pns.get('check_min_in', '?')}\" and more than "
                       f"{pns.get('check_share', 0):.0%}: look at the hourly readings before trusting the total."),
             ("Bin score", f"Right bin +{bs['reward']}, {bs['free_bins']} bin off 0, each further &minus;{bs['per_bin']}; "
@@ -813,7 +819,14 @@ def guide_html(cfg: dict, now, storms: pd.DataFrame | None = None, binned: pd.Da
                            "verified storms there were then, but the fixes were chosen after seeing this season, so "
                            "from 12/23 on is the honest test."),
             ("Freezing level", "Model vs SLC balloons (00z / 12z): average error (+ = model too warm), average miss, "
-                               "balloon count; wet = precip observed.")]),
+                               "balloon count; wet = precip observed."),
+            ("Mountain stations", "The second check (surface freezing level): the mean air temperature of the SNOTEL "
+                                  "sites and Collins, carried to 0 &deg;C at "
+                                  f"{v['surface_levels']['lapse_c_per_km']:g} &deg;C per km, every "
+                                  f"{v['surface_levels']['every_hours']} h. The balloons measure the free air; this is "
+                                  "the air at the terrain, which over snow runs colder on clear nights. Hours with the "
+                                  "level more than " f"{v['surface_levels']['max_extrapolate_ft']:,} ft from the "
+                                  "stations aren't scored. The last line: how far the balloon's level sat above it.")]),
         ("Plots", "charts of the newest CWXE and CWX runs, one section per point", [
             ("Accumulated liquid water equivalent / snowfall (plumes)", f"Water equivalent (snowfall) from the newest CWXE run's start to "
                                    f"{cfg['plots']['hours']} h after it. Thin lines = every CWXE member; bold = their "
@@ -831,7 +844,8 @@ def guide_html(cfg: dict, now, storms: pd.DataFrame | None = None, binned: pd.Da
                                        f"models it blends with the same weights as its water, on the same scale. Black dashed = the point's "
                                        f"elevation. GEFS / ENS / GEPS store no temperatures here, so they're not in "
                                        f"it. Grey dotted = the model terrain height (median of the models' ground at the "
-                                       f"point): below it the models have no air, so a level there is EXTRAPOLATED from "
+                                       f"point). A level under it comes from the model's pressure levels (its free air, the way a balloon "
+                                       f"measures it); only where even those never reach 0 C is it EXTRAPOLATED from "
                                        f"each model's 2 m temperature, warming "
                                        f"{cfg['plots']['below_ground_lapse_c_per_km']:g} &deg;C per km going down "
                                        f"(the numbers table counts them); for the snow level that estimate is an "

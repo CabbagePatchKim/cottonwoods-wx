@@ -22,9 +22,9 @@ import pandas as pd
 
 from cottonwoods import htmlreport, storms, timefmt, verify
 from cottonwoods.models import uu
-from cottonwoods.report import render_freezing, render_storms, render_verified
+from cottonwoods.report import render_freezing, render_storms, render_surface_freezing, render_verified
 from cottonwoods.archive.forecasts import load_forecasts
-from cottonwoods.archive.obs import (load_ghcn, load_collins_readings, load_point_readings, load_rap, load_snotel,
+from cottonwoods.archive.obs import (load_ghcn, load_collins, load_collins_readings, load_point_readings, load_rap, load_snotel,
                                     load_soundings, load_totals)
 from cottonwoods.obs.sounding import summarize
 from cottonwoods.config import PROCESSED_DIR, REPORTS_DIR, load_config
@@ -41,9 +41,10 @@ if fc.empty:
 snd = load_soundings(start=now - timedelta(days=25))
 readings = load_collins_readings()
 others = load_point_readings(cfg)    # other points' Worker stations (Deer Valley DVO): PRIVATE, like Collins
+totals = load_totals()               # hand totals + NWS statements (also verify Brighton / Solitude: statement_points)
 table = storms.run(fc, obs, cfg, now, soundings=summarize(snd) if not snd.empty else None,
                    rap=load_rap(start=now - timedelta(days=25)), fc_raw=fc_raw, readings=readings,
-                   point_readings=others)
+                   point_readings=others, totals=totals)
 
 days_path = PROCESSED_DIR / "gauge_pillow_days.csv"
 first = not days_path.exists()        # the first time: the whole archive; balloons only from the first SNOTEL day
@@ -58,7 +59,7 @@ head = f"Storms, {timefmt.now_line(now)}. Times are Mountain (MDT/MST), 24-hour.
 # PRINTED (the pass log is public): no Collins values. SAVED (private bucket / viewer): with the Collins rows.
 text = head + render_storms(table, fc, cfg, now, psteps)
 text_private = head + render_storms(table, fc, cfg, now, psteps_private, readings=readings, point_readings=others)
-scores, totals = storms.load_scores(), load_totals()
+scores = storms.load_scores()
 binned = storms.bin_scores(table, scores, totals, readings, cfg, others)
 storms.save_bin_scores(binned)
 # Verification is its own report (owner, 2026-10-30: the Storms step got crowded): data/reports/verified_latest.txt,
@@ -80,6 +81,15 @@ fz = verify.merge_freezing_scores(fz, PROCESSED_DIR / "freezing_scores.csv")
 freezing = render_freezing(fz, cfg, now)
 if freezing:
     vtext += "\n" + freezing
+# ...and vs the SURFACE level from the mountain stations (owner 2026-12-29; verify.surface_freezing_levels). PRIVATE:
+# it uses Collins temperatures, so like the rest of vtext it goes only to the bucket log and the private pages
+surface = verify.surface_freezing_levels(obs, load_collins(start=now - timedelta(days=25)), cfg)
+sfz = verify.surface_freezing_scores(pd.concat([fc, fc_raw], ignore_index=True), surface,
+                                     storms.point_steps(obs, cfg).get(cfg["storms"]["point"]), cfg)
+sfz = verify.merge_freezing_scores(sfz, PROCESSED_DIR / "surface_freezing_scores.csv")
+surface_text = render_surface_freezing(sfz, fz, cfg, now)
+if surface_text:
+    vtext += "\n" + surface_text
 print(text)
 out = REPORTS_DIR
 out.mkdir(parents=True, exist_ok=True)

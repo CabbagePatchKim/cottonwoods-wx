@@ -66,6 +66,19 @@ def test_the_ensembles_own_multiplier_comes_from_verified_storms_mean_of_members
     assert late["water"] == {}
 
 
+def test_statement_point_scores_never_enter_the_ensemble_fit():
+    # owner 2026-12-29: Brighton / Solitude are scored on NWS statements, and their CWX water already uses the
+    # statement factor; fitting on those rows too would count the statement twice
+    cfg = make_cfg()
+    st = _storms(C - pd.Timedelta(days=5))
+    p = cwx.fit(st, pd.DataFrame(), pd.DataFrame(), cfg, C)
+    rows = [{"storm_id": "s0", "point": pt, "model": "ENS", "init": C - pd.Timedelta(days=6), "member": 0,
+             "lead_to_start_hr": 12.0, "fc_water_in": 0.4, "obs_water_in": 1.0} for pt in ("brighton", "solitude")]
+    assert cwxe.fit(st, pd.DataFrame(rows), p, cfg, C)["water"] == {}
+    rows[0]["point"] = "brighton_snotel"                                      # its gauge point still counts
+    assert "ENS|0|bcc" in cwxe.fit(st, pd.DataFrame(rows), p, cfg, C)["water"]
+
+
 def test_cwxe_is_shown_with_the_ensembles_and_not_as_the_cwx_row():
     from cottonwoods import report
     rows = [{"model": "CWX", "kind": "ours", "ensemble": False}, {"model": "CWXE", "kind": "ours", "ensemble": True}]

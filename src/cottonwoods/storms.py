@@ -33,7 +33,9 @@ stays visible.
 
 data/archive/storms.csv            one row per storm (status: forecast -> verified / dropped / merged)
 data/archive/storm_scores.csv      one row per storm x point x model run (x member for ensembles) once verified,
-                                   at every point with a SNOTEL gauge (point_steps); the storm's point decides when
+                                   at every point with a SNOTEL gauge (point_steps); the storm's point decides when.
+                                   Also the gaugeless storms.statement_points (Brighton, Solitude), observed water =
+                                   the NWS statement (score_statement_points); no block scores there
 data/archive/block_scores.csv      the same storms in 12 h blocks (blocks.py): every deterministic run that covered a
                                    whole block, issued before it began, vs that block's observed water, so short-range
                                    models are scored on long storms (owner, 2026-10-29)
@@ -449,9 +451,36 @@ def score_storm(storm: pd.Series, fc_all: pd.DataFrame, psteps: dict[str, pd.Dat
                      ignore_index=True)
 
 
-def _score_point(storm: pd.Series, point: str, fc_all: pd.DataFrame, osteps: pd.DataFrame, cfg: dict) -> pd.DataFrame:
+def statement_points(cfg: dict) -> list[str]:
+    """Points with no gauge, verified on the NWS statement alone (config storms.statement_points: Brighton, Solitude)."""
+    return [p for p in cfg["storms"].get("statement_points") or [] if p in cfg["points"]]
+
+
+def score_statement_points(storm: pd.Series, fc_all: pd.DataFrame, totals: pd.DataFrame | None,
+                           cfg: dict) -> pd.DataFrame:
+    """Every run at each storms.statement_points point vs that point's matched NWS statement (pns_totals; owner
+    2026-12-29: Brighton Crest, Solitude have no gauge). The statement's water is the observed water; runs are totalled
+    over the storm's window up to the statement's reading when that comes before the storm's end (a statement issued
+    mid-storm: forecast and observed cover the same hours). No statement with water there yet: no rows. Storm totals
+    only: a statement has no hourly data, so no block scores."""
+    out = []
+    for p in statement_points(cfg):
+        nws = pns_totals(storm, totals, cfg, p)
+        if not nws or pd.isna(nws["water_in"]):
+            continue
+        end = min(storm.final_end, nws["end_utc"])
+        if end <= storm.final_start:
+            continue
+        clipped = pd.Series({**storm.to_dict(), "final_end": end})
+        out.append(_score_point(clipped, p, fc_all, None, cfg, obs_water_in=float(nws["water_in"])))
+    return pd.concat(out, ignore_index=True) if out else pd.DataFrame()
+
+
+def _score_point(storm: pd.Series, point: str, fc_all: pd.DataFrame, osteps: pd.DataFrame | None, cfg: dict,
+                 obs_water_in: float | None = None) -> pd.DataFrame:
+    """One point's rows of score_storm; obs_water_in (a statement point's) replaces the gauge total of osteps."""
     s, e = storm.final_start, storm.final_end
-    obs_mm = window_total(osteps, s, e)
+    obs_mm = window_total(osteps, s, e) if obs_water_in is None else obs_water_in * MM_PER_IN
     thr = cfg["verify"]["event_swe_in"] * MM_PER_IN
     fc = fc_all[(fc_all["point"] == point) & (fc_all["init"] < e)]
     rows = []
@@ -807,10 +836,40 @@ def _backfill_verified(storms: pd.DataFrame, fc: pd.DataFrame, psteps: dict, ost
             append_block_scores(score_blocks(storms.loc[i], fc, psteps, cfg, rap, soundings), root)
 
 
+def _score_statements(storms: pd.DataFrame, fc: pd.DataFrame, totals: pd.DataFrame | None, cfg: dict,
+                      root=None) -> None:
+    """Score the statement points (score_statement_points) of every verified storm whose runs are still loaded: once
+    a statement arrives, and again whenever the result differs from the stored rows (a later statement: they are
+    running totals, updated for a day or two after a storm; a window widened by Collins; a new run). Rows are replaced
+    per (storm, point), like any re-scoring; the file is written once, only if something changed."""
+    pts = statement_points(cfg)
+    if not pts or totals is None or totals.empty or fc.empty:
+        return
+    scores = load_scores(root)
+    old = scores[scores["point"].isin(pts)] if not scores.empty else scores
+    key = ["model", "init", "member", "fc_water_in", "obs_water_in"]
+
+    def sig(rows):                                       # what a re-score could change, order-free
+        r = rows.reindex(columns=key).assign(init=pd.to_datetime(rows["init"]).astype(str))
+        return sorted(map(tuple, r.round({"fc_water_in": 4, "obs_water_in": 4}).astype(str).to_numpy()))
+
+    changed = []
+    for _, st in storms[storms["status"] == "verified"].iterrows():
+        if pd.isna(st.final_start) or st.final_start < fc["init"].min():
+            continue                                     # its runs are no longer loaded
+        new = score_statement_points(st, fc, totals, cfg)
+        for p, rows in (new.groupby("point") if not new.empty else []):
+            had = old[(old["storm_id"].astype(str) == str(st.storm_id)) & (old["point"] == p)] if not old.empty else old
+            if had.empty or sig(had) != sig(rows):
+                changed.append(rows)
+    if changed:
+        append_scores(pd.concat(changed, ignore_index=True), root)
+
+
 def run(fc: pd.DataFrame, obs: pd.DataFrame, cfg: dict, now: pd.Timestamp, root=None,
         soundings: pd.DataFrame | None = None, rap: pd.DataFrame | None = None,
         fc_raw: pd.DataFrame | None = None, readings: pd.DataFrame | None = None,
-        point_readings: dict | None = None) -> pd.DataFrame:
+        point_readings: dict | None = None, totals: pd.DataFrame | None = None) -> pd.DataFrame:
     """One pass: update forecast storms from the newest runs, verify any that are over. Returns the table.
 
     soundings: balloon summaries (cottonwoods.obs.sounding.summarize); rap: hourly RAP analyses
@@ -819,7 +878,8 @@ def run(fc: pd.DataFrame, obs: pd.DataFrame, cfg: dict, now: pd.Timestamp, root=
     find or time storms. readings: Alta Collins (archive.obs.load_collins_readings): a verified window also covers
     Collins's own precip (widen_with_collins), at verification and on any later pass its readings arrive.
     point_readings: other points' Worker stations (archive.obs.load_point_readings): their hourly gauge is their
-    observed water (point_steps).
+    observed water (point_steps). totals: archive.obs.load_totals: the NWS statements that verify the statement points
+    (_score_statements, every pass while a storm's runs are loaded).
     """
     storms = update_forecast_storms(load_storms(root), fc, cfg, now)
     fc = pd.concat([fc, fc_raw], ignore_index=True) if fc_raw is not None and not fc_raw.empty else fc
@@ -847,5 +907,6 @@ def run(fc: pd.DataFrame, obs: pd.DataFrame, cfg: dict, now: pd.Timestamp, root=
             append_scores(score_storm(storms.loc[i], fc, psteps, cfg), root)
             append_block_scores(score_blocks(storms.loc[i], fc, psteps, cfg, rap, soundings), root)
     _backfill_verified(storms, fc, psteps, osteps, rap, soundings, cfg, root)
+    _score_statements(storms, fc, totals, cfg, root)
     write_df(storms[COLS], storms_path(root))
     return storms

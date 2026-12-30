@@ -114,8 +114,10 @@ regime_runs = load_forecasts(cfg, start=start - pd.Timedelta(days=8))
 new_s, new_b = [], []
 for _, st in v.iterrows():
     new_s.append(storms.score_storm(st, cx, psteps, cfg))
+    new_s.append(storms.score_statement_points(st, cx, totals, cfg))      # Brighton / Solitude on NWS statements
     if not cxe.empty:
         new_s.append(storms.score_storm(st, cxe, psteps, cfg))
+        new_s.append(storms.score_statement_points(st, cxe, totals, cfg))
     model, init = storms.regime_run(st)
     ref = regime_runs[(regime_runs["model"] == model) & (regime_runs["init"] == init)]
     b = storms.score_blocks(st, pd.concat([cx, ref], ignore_index=True), psteps, cfg, rap, summ)

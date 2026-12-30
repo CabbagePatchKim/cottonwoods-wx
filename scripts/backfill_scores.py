@@ -9,6 +9,11 @@ before the storm began). Totals use the live code (windows.window_total over the
 with config verify). Observed water: the storm list's SNOTEL gauge total. Observed snow: the owner's journal stake
 reading where there is one, else the NWS statement (the NWS 3/5/2026 period spans two storms: 33" vs the stake's 16").
 
+--point brighton / solitude (storms.statement_points, owner 2026-12-29: no gauge): the same Alta-timed storms, observed
+water AND snow from that point's NWS statement (storms.pns_totals), runs totalled up to the statement's reading when it
+comes before the storm's end (a run ending up to MAX_SHORT_H early keeps the whole total: cut_h says how much it
+missed); storms without a statement with water there are left out. -> scores_<winter>_<point>.csv
+
 SHORT RUNS: backfill_runs.py fetched each run to the storm's exact last hour, so a 3-hourly run can stop 1-2 h
 before a storm ending off a step edge. A run ending at most MAX_SHORT_H before the end is scored over the window it
 covers, with observed water re-totalled from the SNOTEL gauge over that same window (cut_h = hours left out).
@@ -19,15 +24,17 @@ import argparse
 import numpy as np
 import pandas as pd
 
-from cottonwoods import backfill, bins
+from cottonwoods import backfill, bins, storms
 from cottonwoods.archive.forecasts import load_forecasts
-from cottonwoods.archive.obs import load_snotel
+from cottonwoods.archive.obs import load_snotel, load_totals
 from cottonwoods.config import DATA_DIR, load_config
 from cottonwoods.units import MM_PER_IN
 from cottonwoods.windows import window_total
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--winter", required=True, help="e.g. 2025-26 (October to May)")
+ap.add_argument("--point", help="score this point instead of the storms' point (alta); a statement point is verified "
+                                "on its NWS statements")
 args = ap.parse_args()
 
 cfg = load_config()
@@ -36,7 +43,9 @@ y = int(args.winter[:4])
 found = pd.read_csv(base / "storms.csv", parse_dates=["final_start", "final_end"])
 found = found[(found["final_start"] >= f"{y}-10-01") & (found["final_start"] < f"{y + 1}-06-01")]
 found = found[found["obs_water_in"] >= cfg["backfill"]["min_water_in"]]
-point = cfg["storms"]["point"]
+point = args.point or cfg["storms"]["point"]
+by_statement = point in storms.statement_points(cfg)
+totals = load_totals() if by_statement else None
 MAX_SHORT_H = 6                          # one model step (GFS 3 h; IFS 6 h past 144 h)
 
 
@@ -45,12 +54,24 @@ fc = pd.concat([load_forecasts(cfg, start=start, end=end, root=base / "archive",
                ignore_index=True)
 fc = fc[fc["point"] == point]
 thr = cfg["verify"]["event_swe_in"]
-gsteps, gauge = backfill.point_gauge_steps(load_snotel(start - pd.Timedelta(days=1), end + pd.Timedelta(days=1)), cfg, point)
+if by_statement:
+    gsteps, gauge = None, "NWS statement"
+else:
+    gsteps, gauge = backfill.point_gauge_steps(load_snotel(start - pd.Timedelta(days=1), end + pd.Timedelta(days=1)),
+                                               cfg, point)
 
 rows = []
 for _, st in found.iterrows():
     s, e = st.final_start, st.final_end
-    if pd.notna(st.journal_snow_in):
+    stated = None
+    if by_statement:
+        stated = storms.pns_totals(st, totals, cfg, point)
+        if not stated or pd.isna(stated["water_in"]) or stated["end_utc"] <= s:
+            continue                                 # no statement total there for this storm
+        e = min(e, stated["end_utc"])
+        obs_snow = float(stated["new_snow_in"]) if pd.notna(stated["new_snow_in"]) else np.nan
+        snow_src = "nws" if pd.notna(obs_snow) else ""
+    elif pd.notna(st.journal_snow_in):
         obs_snow, snow_src = float(st.journal_snow_in), "journal"
     elif pd.notna(st.nws_snow_in):
         obs_snow, snow_src = float(st.nws_snow_in), "nws"
@@ -65,7 +86,10 @@ for _, st in found.iterrows():
             if (e - cut) / pd.Timedelta(hours=1) > MAX_SHORT_H or g["valid_start"].min() > s:
                 rows.append({"storm_id": st.storm_id, "model": label, "lead_h": lead, "init": init, "status": "short"})
                 continue
-            obs_water = st.obs_water_in if cut == e else window_total(gsteps, s, cut) / MM_PER_IN
+            if by_statement:                         # one total: not re-totalled for a short run (cut_h kept)
+                obs_water = float(stated["water_in"])
+            else:
+                obs_water = st.obs_water_in if cut == e else window_total(gsteps, s, cut) / MM_PER_IN
             water = window_total(g, s, cut) / MM_PER_IN
             snow = window_total(g, s, cut, "snow_in") if g["snow_in"].notna().any() else np.nan
             r = {"storm_id": st.storm_id, "model": label, "lead_h": lead, "init": init, "status": "ok",
@@ -78,7 +102,7 @@ for _, st in found.iterrows():
             rows.append(r)
 
 sc = pd.DataFrame(rows)
-out = base / f"scores_{args.winter}.csv"
+out = base / (f"scores_{args.winter}.csv" if point == cfg["storms"]["point"] else f"scores_{args.winter}_{point}.csv")
 sc.to_csv(out, index=False)
 ok = sc[sc["status"] == "ok"]
 print(f"[scores] {args.winter}: {len(found)} storms (>= {cfg['backfill']['min_water_in']}\" water), "
@@ -100,7 +124,8 @@ def table(d: pd.DataFrame) -> pd.DataFrame:
 
 pd.set_option("display.width", 200)
 pd.set_option("display.float_format", lambda v: f"{v:.2f}")
-print("\n=== By model and lead (water vs SNOTEL gauge; snow vs journal stake, else NWS)")
+print("\n=== By model and lead (" + ("water and snow vs the NWS statement" if by_statement
+                                  else "water vs SNOTEL gauge; snow vs journal stake, else NWS") + ")")
 print(ok.groupby(["model", "lead_h"]).apply(table, include_groups=False).to_string())
 print("\n=== All leads together")
 print(ok.groupby("model").apply(table, include_groups=False).to_string())
@@ -112,6 +137,7 @@ if {"GFS", "IFS"} <= set(both.columns):
 print("\n=== Per storm (24 h lead): water fc / obs, snow fc / obs")
 w = ok[ok["lead_h"] == 24].pivot_table(index="storm_id", columns="model", values=["fc_water_in", "fc_snow_in"])
 w.columns = [f"{m} {'water' if c == 'fc_water_in' else 'snow'}" for c, m in w.columns]
-obs = found.set_index("storm_id")[["obs_water_in"]].join(
-    ok.drop_duplicates("storm_id").set_index("storm_id")[["obs_snow_in", "obs_snow_src"]])
+obs = ok.drop_duplicates("storm_id").set_index("storm_id")[["obs_water_in", "obs_snow_in", "obs_snow_src"]]
+if not by_statement:                             # the whole storm's gauge total (a cut-short run's row has less)
+    obs = found.set_index("storm_id")[["obs_water_in"]].join(obs.drop(columns="obs_water_in"))
 print(obs.join(w[sorted(w.columns)]).to_string())

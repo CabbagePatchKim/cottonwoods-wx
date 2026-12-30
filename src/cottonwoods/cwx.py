@@ -15,8 +15,9 @@ One run per 6 h cycle (config cwx), built from the newest archived run of each b
    Brighton SNOTEL, Solitude on Mill-D North) gets its water and snow x the NWS statement's water at the resort /
    that SNOTEL's, over the verified storms with both (pulled toward 1 by cwx.water_shrink_in, capped water_cap).
 5. LEVELS (owner 2026-12-28): freezing and snow level per step = the blend's weighted median of the models' (each
-   model's steps in the step, median; a level under its terrain estimated from its 2 m temperature, as the Plots
-   page does, so a cold model with a level stuck at its ground can't hold the median up).
+   model's steps in the step, median). A level under a model's terrain is its free-air crossing (derive version 3);
+   one stuck at its ground (below every level it has) is estimated from its 2 m temperature, as the Plots page
+   does, so it can't hold the median up.
 No verified storms yet -> every multiplier and scale is 1 and the weights are equal: CWX = a plain blend.
 Inputs are forecast-time only (plan rule 2): the observed regime is never used. Season 2026-27 to 12/23 (13 storms):
 water ~0.5-0.9 of observed in Little Cottonwood, our Kuchera ratio ~35% above Collins in every storm.

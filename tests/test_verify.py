@@ -209,3 +209,54 @@ def test_a_freezing_level_below_the_model_ground_is_not_scored_when_the_balloon_
         merge_freezing_scores(sc.reset_index().assign(err_ft=1600.0), path)
         new = merge_freezing_scores(sc.reset_index(), path)
         assert new["err_ft"].isna().sum() == 1
+
+
+def _tobs(time, temps_f):
+    """SNOTEL TOBS rows (long format) at one time: {site: temp F}."""
+    return pd.DataFrame([{"station": s, "element": "TOBS", "value": v, "time_utc": pd.Timestamp(time), "site": s}
+                         for s, v in temps_f.items()])
+
+
+def test_the_surface_freezing_level_comes_from_the_mountain_stations_mean_temperature():
+    # owner 2026-12-29: Collins topped out at 30 F while the balloon's free air at its height was +0.2 C
+    from cottonwoods.units import FT_PER_M
+    from cottonwoods.verify import surface_freezing_levels
+    cfg = make_cfg()
+    c = cfg["verify"]["surface_levels"]
+    sn = pd.concat([_tobs("2026-12-29 00:00", {"atwater": 34.0, "brighton": 33.0, "mill_d_north": 32.0, "snowbird": 31.0}),
+                    _tobs("2026-12-29 03:00", {"atwater": 34.0, "brighton": 33.0, "mill_d_north": 32.0}),   # off-grid hour
+                    _tobs("2026-12-29 06:00", {"atwater": 5.0, "brighton": 4.0, "snowbird": 6.0}),
+                    _tobs("2026-12-29 12:00", {"atwater": 30.0, "thaynes_canyon": 40.0})])           # Thaynes never counts
+    cl = pd.DataFrame({"time_utc": pd.to_datetime(["2026-12-29 00:00"]), "temp_f": [30.0]})
+    s = surface_freezing_levels(sn, cl, cfg).set_index("time_utc")
+    assert list(s.index) == [pd.Timestamp("2026-12-29 00:00"), pd.Timestamp("2026-12-29 06:00")]  # 3 sites minimum
+    r = s.loc["2026-12-29 00:00"]
+    elev = np.mean([cfg["snotel"][k]["elev_ft"] for k in ("atwater", "brighton", "mill_d_north", "snowbird")]
+                   + [c["collins_elev_ft"]])
+    t = np.mean([(f - 32) / 1.8 for f in (34.0, 33.0, 32.0, 31.0, 30.0)])
+    assert r.kind == "level" and r.n_sites == 5
+    assert abs(r.obs_fl_ft - (elev + t / c["lapse_c_per_km"] * 1000 * FT_PER_M)) < 1e-6
+    cold = s.loc["2026-12-29 06:00"]                                        # -15 C: far below the stations
+    assert cold.kind == "below" and np.isnan(cold.obs_fl_ft)
+
+
+def test_runs_are_scored_against_the_surface_level_and_the_report_shows_the_balloon_offset():
+    from cottonwoods.report import render_surface_freezing
+    from cottonwoods.units import FT_PER_M
+    from cottonwoods.verify import surface_freezing_scores
+    cfg = make_cfg()
+    surface = pd.DataFrame({"time_utc": pd.to_datetime(["2026-12-29 00:00", "2026-12-29 06:00"]),
+                            "obs_fl_ft": [9000.0, np.nan], "kind": ["level", "below"], "n_sites": 5,
+                            "mean_temp_c": [-0.5, -15.0], "mean_elev_ft": 9000.0})
+    init = pd.Timestamp("2026-12-28 12:00")
+    fc = pd.DataFrame([{"model": "GFS", "init": init, "point": "alta", "valid_end": pd.Timestamp(t),
+                        "freezing_level_m": 9500 / FT_PER_M, "z_ground_m": 2085.0}
+                       for t in ("2026-12-29 00:00", "2026-12-29 06:00", "2027-01-05 12:00")])   # last: past 168 h
+    sc = surface_freezing_scores(fc, surface, None, cfg)
+    assert len(sc) == 1 and abs(sc["err_ft"].iloc[0] - 500.0) < 1e-6 and sc["lead_hr"].iloc[0] == 12.0
+    balloon = pd.DataFrame({"model": "GFS", "init": init, "time_utc": pd.to_datetime(["2026-12-29 00:00"]),
+                            "lead_hr": 12.0, "fc_fl_ft": 9500.0, "obs_fl_ft": 9725.0, "err_ft": -225.0, "wet": False})
+    text = render_surface_freezing(sc, balloon, cfg, pd.Timestamp("2026-12-29 03:00"))
+    assert "Freezing level vs the mountain stations" in text and "+500 500 (1)" in text
+    assert "balloon (free air) minus surface level: +725 ft on average (1 times), none wet yet" in text
+    assert render_surface_freezing(sc.iloc[0:0], balloon, cfg, pd.Timestamp("2026-12-29 03:00")) == ""

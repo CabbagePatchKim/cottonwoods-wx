@@ -149,9 +149,10 @@ def freezing(runs: pd.DataFrame, point: str, band: tuple, lapse_c_per_km: float,
              col: str = "freezing_level_m") -> pd.DataFrame:
     """Per 6 h (valid time rounded up to 00/06/12/18 UTC): median, lo, hi freezing level (ft) at the point over the
     runs' and members' levels, and ground = the median of their model ground heights (ft).
-    BELOW THE GROUND (owner 2026-12-25: plot it at its height, with a ground line): where the profile never crossed
-    0 C, the archive stores the model's ground (profile.below_ground) and the real level is under the model's
-    terrain, where the model has no air. It is ESTIMATED here from the model's own 2 m temperature at its ground,
+    BELOW THE GROUND (owner 2026-12-25: plot it at its height, with a ground line): from derive version 3 a level
+    under the model's terrain is its free-air crossing (profile._free_air_levels), a value like any other. Only where
+    even the free air never crossed 0 C does the archive store the model's ground (profile.below_ground). That is
+    ESTIMATED here from the model's own 2 m temperature at its ground,
     warming plots.below_ground_lapse_c_per_km going down: ground - (0 C - t2m) / lapse. n = values, n_est = of
     them estimated that way (a below-ground value without a 2 m temperature stays at the ground). col =
     "snow_level_m": the same for the snow level (owner 2026-12-28; its below-ground estimate is the same rule, so

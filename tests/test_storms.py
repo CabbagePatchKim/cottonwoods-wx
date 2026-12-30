@@ -1125,3 +1125,82 @@ def test_dvo_rows_show_on_the_private_pages_and_its_late_readings_warn():
     msg = mod.collins_progress(t, cfg, late, dvo, "Deer Valley DVO", "Deer Valley DVO (Worker)")
     assert msg.startswith("DEER VALLEY DVO WORKER BEHIND") and "'Deer Valley DVO (Worker)'" in msg
     assert mod.collins_progress(t, cfg, now, dvo, "Deer Valley DVO") == ""
+
+
+def _statements(rows):
+    """NWS statement rows as archive.obs.load_totals gives them: (site, start, reading, snow, water)."""
+    return pd.DataFrame([{"site": s, "source": "nws statement", "notes": "", "start_utc": pd.Timestamp(a),
+                          "end_utc": pd.Timestamp(b), "issued_utc": pd.Timestamp(b) + pd.Timedelta(hours=1),
+                          "new_snow_in": sn, "water_in": w} for s, a, b, sn, w in rows])
+
+
+def test_brighton_and_solitude_are_scored_on_their_nws_statement_up_to_its_reading():
+    # owner 2026-12-29: no gauge at the resorts, so the statement's water is the observed water
+    from cottonwoods.storms import score_statement_points, statement_points
+    cfg = make_cfg()
+    assert statement_points(cfg) == ["brighton", "solitude"]
+    init = pd.Timestamp("2026-12-03 12:00")
+    fc = pd.DataFrame([{"model": "GFS", "init": init, "point": p, "valid_start": init + pd.Timedelta(hours=h),
+                        "valid_end": init + pd.Timedelta(hours=h + 1), "qpf_mm": 1.0, "snow_in": 0.5}
+                       for p in ("brighton", "solitude", "alta") for h in range(48)])
+    st = pd.Series({"storm_id": "s1", "point": "alta", "fc_start": pd.Timestamp("2026-12-04 00:00"),
+                    "fc_end": pd.Timestamp("2026-12-05 00:00"), "final_start": pd.Timestamp("2026-12-04 00:00"),
+                    "final_end": pd.Timestamp("2026-12-05 00:00"), "obs_flow": ""})
+    t = _statements([("brighton", "2026-12-04 00:00", "2026-12-04 18:00", 12.0, 1.0),     # issued mid-storm
+                     ("solitude", "2026-12-04 00:00", "2026-12-05 03:00", 9.0, np.nan)])  # snow only: not scored
+    sc = score_statement_points(st, fc, t, cfg)
+    assert list(sc["point"]) == ["brighton"]
+    r = sc.iloc[0]
+    assert abs(r.fc_water_in - 18 / 25.4) < 1e-9 and abs(r.fc_snow_in - 9.0) < 1e-9   # the statement's 18 h only
+    assert r.obs_water_in == 1.0 and r.obs_event and r.lead_to_start_hr == 12.0
+    assert score_statement_points(st, fc, t.iloc[0:0], cfg).empty                         # no statement yet
+
+
+def test_statement_points_score_once_a_statement_arrives_and_rescore_when_it_changes():
+    from cottonwoods import storms
+    cfg = make_cfg()
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+        def pull(i, fxx, points, s=None):                 # 0.5 mm/h from 11/02 00z to 11/03 00z, everywhere
+            rows = []
+            for f in fxx:
+                vs = pd.Timestamp(i) + pd.Timedelta(hours=f - 1)
+                for name in points:
+                    rows.append({"model": "HRRR", "init": pd.Timestamp(i), "lead_hr": f, "valid_start": vs,
+                                 "valid_end": vs + pd.Timedelta(hours=1), "point": name, "grid_dist_km": 1.0,
+                                 "qpf_mm": 0.5 if pd.Timestamp("2026-11-02") <= vs < pd.Timestamp("2026-11-03") else 0.0,
+                                 **{f"t_{lev}_k": 265.0 for lev in (700, 600, 500)}})
+            return pd.DataFrame(rows)
+        fa.archive_run("HRRR", datetime(2026, 11, 1, 12), cfg, root=root, puller=pull)
+        fc = fa.load_forecasts(cfg, root=root)
+        storms.run(fc, pd.DataFrame(), cfg, pd.Timestamp("2026-11-01 15:00"), root=root)
+        wet = [0.0] * 12 + [0.1] * 3 + [0.0] * 9 + [0.1] * 6 + [0.0] * 20
+        obs = snotel_prec("2026-11-01 12:00", wet)
+        early = _statements([("brighton", "2026-11-02 00:00", "2026-11-02 12:00", 8.0, 0.6)])
+        storms.run(fc, obs, cfg, pd.Timestamp("2026-11-03 14:00"), root=root, totals=early)
+        sc = storms.load_scores(root)
+        b = sc[sc["point"] == "brighton"]
+        assert len(b) == 1 and b["obs_water_in"].iloc[0] == 0.6 and "solitude" not in set(sc["point"])
+        assert storms.load_block_scores(root)["point"].isin(["brighton"]).sum() == 0     # storm totals only
+        before = (root / "storm_scores.csv").read_text()
+        storms.run(fc, obs, cfg, pd.Timestamp("2026-11-03 20:00"), root=root, totals=early)
+        assert (root / "storm_scores.csv").read_text() == before                         # nothing changed: kept
+        final = pd.concat([early, _statements([("brighton", "2026-11-02 00:00", "2026-11-03 06:00", 14.0, 1.1)])])
+        storms.run(fc, obs, cfg, pd.Timestamp("2026-11-04 02:00"), root=root, totals=final)
+        b = storms.load_scores(root).query("point == 'brighton'")
+        assert len(b) == 1 and b["obs_water_in"].iloc[0] == 1.1                          # replaced, not added
+        assert storms.load_scores(root).query("point == 'alta'")["obs_water_in"].nunique() == 1
+        binned = storms.bin_scores(storms.load_storms(root), storms.load_scores(root), final, None, cfg)
+        assert binned.query("point == 'brighton'")["obs_snow_in"].iloc[0] == 14.0         # snow: the same statement
+
+
+def test_verified_report_lists_the_statement_points_totals():
+    from cottonwoods.report import _statement_line
+    cfg = make_cfg()
+    st = pd.Series({"point": "alta", "fc_start": pd.Timestamp("2026-12-04 00:00"), "fc_end": pd.Timestamp("2026-12-05 00:00"),
+                    "final_start": pd.Timestamp("2026-12-04 00:00"), "final_end": pd.Timestamp("2026-12-05 00:00")})
+    t = _statements([("brighton", "2026-12-04 00:00", "2026-12-05 00:00", 22.0, 1.78),
+                     ("solitude", "2026-12-04 00:00", "2026-12-05 00:00", 16.5, np.nan)])
+    line = _statement_line(st, t, cfg)
+    assert "brighton 22\" snow, 1.78\" water" in line and "solitude 16\" snow, no water (not scored)" in line
+    assert _statement_line(st, t.iloc[0:0], cfg) == ""

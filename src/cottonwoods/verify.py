@@ -323,10 +323,59 @@ def freezing_level_scores(fc: pd.DataFrame, snd: pd.DataFrame | None, osteps: pd
                          "wet": m["time_utc"].map(wet)})[cols]
 
 
+def surface_freezing_levels(snotel: pd.DataFrame | None, collins: pd.DataFrame | None, cfg: dict) -> pd.DataFrame:
+    """The observed SURFACE freezing level along the Cottonwoods terrain (owner 2026-12-29, beside the balloons' free
+    air): every verify.surface_levels.every_hours, the mean of the mountain stations' air temperatures (SNOTEL TOBS
+    of surface_levels.snotel_sites, and Alta Collins at collins_elev_ft) at their mean elevation, carried up or down at
+    lapse_c_per_km to 0 C. The stations span only ~900 ft, so a fixed lapse is steadier than fitting one. Kept only
+    within max_extrapolate_ft of the stations (else kind "below" / "above", no level). Needs min_sites stations.
+    Columns time_utc, obs_fl_ft, kind ("level" / "below" / "above"), n_sites, mean_temp_c, mean_elev_ft.
+    PRIVATE input: Collins temperatures (record, never publish); the level is only used in the private reports."""
+    c = cfg["verify"].get("surface_levels")
+    cols = ["time_utc", "obs_fl_ft", "kind", "n_sites", "mean_temp_c", "mean_elev_ft"]
+    if not c:
+        return pd.DataFrame(columns=cols)
+    frames = []
+    if snotel is not None and not snotel.empty:
+        t = snotel[(snotel["element"] == "TOBS") & snotel["site"].isin(c["snotel_sites"])]
+        frames.append(pd.DataFrame({"time_utc": t["time_utc"], "site": t["site"], "temp_f": t["value"],
+                                    "elev_ft": t["site"].map(lambda s: cfg["snotel"][s]["elev_ft"])}))
+    if collins is not None and not collins.empty and "temp_f" in collins:
+        frames.append(pd.DataFrame({"time_utc": collins["time_utc"], "site": "collins", "temp_f": collins["temp_f"],
+                                    "elev_ft": float(c["collins_elev_ft"])}))
+    if not frames:
+        return pd.DataFrame(columns=cols)
+    h = pd.concat(frames, ignore_index=True).dropna(subset=["temp_f"])
+    h = h[pd.to_datetime(h["time_utc"]).dt.hour % c["every_hours"] == 0].drop_duplicates(["time_utc", "site"])
+    g = h.groupby("time_utc").agg(n_sites=("site", "nunique"), mean_temp_c=("temp_f", lambda f: ((f - 32) / 1.8).mean()),
+                                  mean_elev_ft=("elev_ft", "mean")).reset_index()
+    g = g[g["n_sites"] >= c["min_sites"]]
+    fl = g["mean_elev_ft"] + g["mean_temp_c"] / c["lapse_c_per_km"] * 1000.0 * FT_PER_M
+    lo, hi = h["elev_ft"].min() - c["max_extrapolate_ft"], h["elev_ft"].max() + c["max_extrapolate_ft"]
+    kind = np.where(fl < lo, "below", np.where(fl > hi, "above", "level"))
+    return pd.DataFrame({"time_utc": g["time_utc"], "obs_fl_ft": fl.where(kind == "level"), "kind": kind,
+                         "n_sites": g["n_sites"], "mean_temp_c": g["mean_temp_c"],
+                         "mean_elev_ft": g["mean_elev_ft"]})[cols].reset_index(drop=True)
+
+
+def surface_freezing_scores(fc: pd.DataFrame, surface: pd.DataFrame, osteps: pd.DataFrame | None,
+                            cfg: dict) -> pd.DataFrame:
+    """Each deterministic run's freezing level at the storm point vs the observed surface level (surface_freezing_
+    levels) at every time a step ends on: the columns of freezing_level_scores (obs_fl_ft = the surface level), the
+    same "unknown" rule for a level stored at the model's ground, and the same wet flag. Runs to report.
+    deterministic_lead_hours only (the file would grow ~4x faster than the balloons' otherwise)."""
+    s = surface[surface["kind"] == "level"] if surface is not None and not surface.empty else surface
+    if s is None or s.empty:
+        return pd.DataFrame(columns=FREEZING_KEYS + ["lead_hr", "fc_fl_ft", "obs_fl_ft", "err_ft", "wet"])
+    snd = s.assign(freezing_level_m=s["obs_fl_ft"] / FT_PER_M)[["time_utc", "freezing_level_m"]]
+    out = freezing_level_scores(fc, snd, osteps, cfg)
+    return out[out["lead_hr"] <= cfg["report"]["deterministic_lead_hours"]].reset_index(drop=True)
+
+
 def merge_freezing_scores(new: pd.DataFrame, path) -> pd.DataFrame:
-    """The stored table (data/processed/freezing_scores.csv) with `new` replacing its rows for the same run and
-    balloon (a run's numbers can change when it's re-derived or filled); saved and returned. A pass only has its
-    recent runs loaded, so older scores are kept from the file."""
+    """The stored table (data/processed/freezing_scores.csv, or surface_freezing_scores.csv) with `new` replacing its
+    rows for the same run and time (a run's numbers can change when it's re-derived or filled); saved and returned.
+    A pass only has its recent runs loaded, so older scores are kept from the file."""
     if path.exists():
         old = pd.read_csv(path, parse_dates=["init", "time_utc"])
         keep = ~old.set_index(FREEZING_KEYS).index.isin(new.set_index(FREEZING_KEYS).index) if not new.empty else None

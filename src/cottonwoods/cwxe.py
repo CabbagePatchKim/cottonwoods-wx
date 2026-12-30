@@ -26,6 +26,7 @@ from .archive.forecasts import DERIVE_VERSION
 from .cwx import HOUR, _block_sums, _flow, _ref_blocks, _shrunk, inputs as det_inputs, lead_band, verified_ids, \
     water_mult
 from .models.registry import REGISTRY
+from .storms import statement_points
 
 MODEL = "CWXE"
 
@@ -40,7 +41,7 @@ def fit(storms: pd.DataFrame, storm_scores: pd.DataFrame, det: dict, cfg: dict, 
     if not ids or s.empty or "member" not in s.columns:
         return p
     s = s[s["storm_id"].astype(str).isin(ids) & s["model"].isin(e["parents"]) & s["member"].notna()
-          & s["point"].isin(c["canyons"]) & (s["lead_to_start_hr"] >= 0)]
+          & s["point"].isin(c["canyons"]) & ~s["point"].isin(statement_points(cfg)) & (s["lead_to_start_hr"] >= 0)]
     if s.empty:
         return p
     flow = storms.assign(sid=storms["storm_id"].astype(str)).set_index("sid")["fc_flow"].map(

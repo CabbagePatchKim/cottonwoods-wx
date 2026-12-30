@@ -12,7 +12,8 @@ import pandas as pd
 
 from . import blocks, regimes, timefmt
 from .config import PROCESSED_DIR
-from .storms import bin_scores, collins_check, hand_obs_totals, manual_totals, pns_totals, run_flow, run_modes
+from .storms import (bin_scores, collins_check, hand_obs_totals, manual_totals, pns_totals, run_flow, run_modes,
+                     statement_points)
 from .models.registry import kind_of, retired_by
 from .profile import below_ground
 from .windows import window_total, within_lead
@@ -556,7 +557,7 @@ def render_storms(storms: pd.DataFrame, fc: pd.DataFrame, cfg: dict, now: pd.Tim
              "  water snow   deterministic models: water, and snow at the point's elevation, inches",
              f"  wet/N mean   ensembles: members with >= {cfg['verify']['event_swe_in']:.2f}\" water out of N, "
              "and their mean water", "  run = model cycle (UTC); SNTL = internal SNOTEL-site point.",
-             "  snow level <9.3k = at or below that model's ground there (its real level is lower, not known)", ""]
+             "  snow level <9.3k = below every level that model has: stored at its ground (real level lower, not known)", ""]
     open_ = storms[storms["status"] == "forecast"].sort_values("fc_start")
     ended = open_[open_["fc_end"] <= now]
     live = [(st, storm_models(st, fc, cfg)) for _, st in open_[open_["fc_end"] > now].iterrows()]
@@ -719,6 +720,30 @@ def freezing_table(scores: pd.DataFrame, cfg: dict) -> pd.DataFrame:
     return t
 
 
+def render_surface_freezing(surface: pd.DataFrame, balloon: pd.DataFrame | None, cfg: dict, now) -> str:
+    """The second freezing-level section (owner 2026-12-29): the same table vs the SURFACE level from the mountain
+    stations (verify.surface_freezing_levels), then how far the balloon's free-air level sat above that surface level
+    at the times both have one (all / wet). '' until a run has met one. PRIVATE (Collins temperatures)."""
+    t = freezing_table(_active(surface, cfg, now), cfg)
+    if t.empty:
+        return ""
+    c = cfg["verify"]["surface_levels"]
+    out = ("=== Freezing level vs the mountain stations (surface level: " + ", ".join(c["snotel_sites"])
+           + f" + Collins, mean temperature carried to 0 C at {c['lapse_c_per_km']:g} C/km; every {c['every_hours']} h): "
+           "average error ft (+ = model too warm) / average miss ft / (times), by lead; wet = precip observed\n"
+           + t.to_string(index=False) + "\n")
+    if balloon is not None and not balloon.empty:
+        b = balloon.drop_duplicates("time_utc")[["time_utc", "obs_fl_ft", "wet"]]
+        both = b.merge(surface.drop_duplicates("time_utc")[["time_utc", "obs_fl_ft"]], on="time_utc",
+                       suffixes=("_balloon", "_surface"))
+        if not both.empty:
+            d = both["obs_fl_ft_balloon"] - both["obs_fl_ft_surface"]
+            wet = d[both["wet"].astype(bool)]
+            out += (f"    balloon (free air) minus surface level: {d.mean():+.0f} ft on average ({len(d)} times)"
+                    + (f", {wet.mean():+.0f} ft when wet ({len(wet)})" if len(wet) else ", none wet yet") + "\n")
+    return out
+
+
 def regime_score_table(both: pd.DataFrame, cfg: dict) -> pd.DataFrame:
     """Plain vs regime-adjusted snow per model (storms.regime_bin_scores): every deterministic run within
     verify.score_runs_hours of the storm at every scored point with an observed snow total: runs, average bin score
@@ -824,6 +849,18 @@ def render_verified(storms: pd.DataFrame, scores: pd.DataFrame, totals: pd.DataF
     return "\n".join(rendered[x[1]] if isinstance(x, tuple) else x for x in lines) + "\n"
 
 
+def _statement_line(st, totals: pd.DataFrame, cfg: dict) -> str:
+    """The gaugeless points' observed totals (storms.statement_points), the NWS statement each is scored on, or ''."""
+    parts = []
+    for p in statement_points(cfg):
+        got = pns_totals(st, totals, cfg, p)
+        if got:
+            snow = f"{got['new_snow_in']:.0f}\" snow, " if pd.notna(got["new_snow_in"]) else ""
+            water = f"{got['water_in']:.2f}\" water" if pd.notna(got["water_in"]) else "no water (not scored)"
+            parts.append(f"{cfg['points'][p].get('label', p)} {snow}{water} to {timefmt.clock(got['end_utc'], weekday=True)}")
+    return "    observed, NWS statement only (no gauge): " + " | ".join(parts) if parts else ""
+
+
 def _verified_storm(st, scores: pd.DataFrame, totals: pd.DataFrame, readings, binned: pd.DataFrame,
                     block_scores, cfg: dict, tables: list) -> list:
     """One verified storm's lines for render_verified: observed totals, flow, observed bin, last runs + every-run
@@ -842,6 +879,9 @@ def _verified_storm(st, scores: pd.DataFrame, totals: pd.DataFrame, readings, bi
     if not found:
         obs += " | Collins: no total yet (no Worker hours or NWS statement for this window)"
     lines.append(f"    observed: {obs}")
+    resorts = _statement_line(st, totals, cfg)
+    if resorts:
+        lines.append(resorts)
     check = collins_check(st, totals, readings, cfg)
     if check:
         lines.append(f"    ** {check}")
@@ -868,8 +908,9 @@ def _verified_storm(st, scores: pd.DataFrame, totals: pd.DataFrame, readings, bi
     labels = {p: v.get("label", p) for p, v in cfg["points"].items()}
     every = all_runs_table(binned, scores, st.storm_id, cfg, labels, block_scores)
     if not every.empty:
-        lines.append(f"    every run up to {cfg['verify']['score_runs_hours']} h before, every gauged point: "
-                     "average bin score and average snow error (w = water error, no observed snow there yet);"
+        stp = ", ".join(labels.get(p, p) for p in statement_points(cfg))
+        lines.append(f"    every run up to {cfg['verify']['score_runs_hours']} h before, every scored point (gauges"
+                     + (f"; {stp} on NWS statements" if stp else "") + "): average bin score and average snow error (w = water error, no observed snow there yet);"
                      " 12 h blocks: each run on every block it covered (water, all points)")
         lines.append(f"    12h blocks = runs x blocks x points scored: every run covering a whole block, issued up to "
                      f"{cfg['verify']['score_runs_hours']} h before THAT block (so runs made during the storm count "

@@ -492,6 +492,10 @@ precip_type:
 # Verified against SNOTEL once observed precip has been dry for gap_hours.
 storms:
   point: alta              # point whose model runs define storm windows (totals are reported for every point)
+  # Gaugeless points verified on the NWS statement alone (owner 2026-12-29; storms.score_statement_points): its storm
+  # water and snow (config pns.sites) are the observed ones. Storm totals only (no block scores). Scores only: CWX /
+  # CWXE never fit on them (their water uses cwx.statement_factor), so the statement is not counted twice.
+  statement_points: [brighton, solitude]
   gap_hours: 12
   wet_in: 0.01             # measurable precip per model step
   obs_wet_in: 0.1          # measurable per hour for SNOTEL: its gauge reports in 0.1" steps
@@ -560,6 +564,17 @@ verify:
   lead_bands_hours: [[0, 24], [24, 72], [72, 168]]
   freezing_wet_hours: 12   # freezing-level scores: a balloon is "wet" with >= event_swe_in observed at the storm
                            # point in this many hours centred on it (the marginal-storm cases)
+  # SURFACE freezing level, the second check beside the balloons (owner 2026-12-29; verify.surface_freezing_levels):
+  # the balloons measure the FREE air 35 km away; these mountain stations the air at the terrain, which over snow runs
+  # colder (12/28: Collins topped out at 30 F while the 5 pm balloon was +0.2 C at its height). Mean station temperature
+  # at their mean elevation, carried to 0 C at a fixed lapse (the stations span only ~900 ft, too little to fit one).
+  surface_levels:
+    snotel_sites: [atwater, brighton, mill_d_north, snowbird]   # Cottonwoods only (Thaynes is past the crest)
+    collins_elev_ft: 9662        # Alta Collins (PRIVATE temperatures: the level stays in the private reports)
+    lapse_c_per_km: 6.5
+    min_sites: 3                 # stations reporting at that hour
+    max_extrapolate_ft: 1500     # a level further than this below / above the stations is "below" / "above"
+    every_hours: 6               # scored at 00/06/12/18 UTC (the balloon times among them)
   bin_score_leads_hours: [24, 72]   # besides each model's last run, the report scores its newest run at least this
                                     # far ahead of the storm, so short-range models don't win on lead time alone
 

@@ -79,9 +79,11 @@ def below_ground(level_m, z_ground_m):
     crossed, so the real level is somewhere BELOW the model's terrain and unknown (station_profile's "all the way to
     the model's ground" case). HRRR / RRFS / NAM Nest sit at ~9,300-9,500 ft at Alta, so in a cold storm their level
     is stored as ~9.3k (11/03: the storm table showed "9.3k" and balloon scores counted it 1,000-1,600 ft too warm).
-    Works on numbers or Series; NaN -> False."""
+    From derive version 3 (2026-12-29) that is only when even the free air never crossed (below every pressure
+    level); a free-air level UNDER the terrain is a real value, so only a level AT the ground counts (runs derived
+    earlier only ever stored levels at or above it). Works on numbers or Series; NaN -> False."""
     lv, zg = np.asarray(level_m, float), np.asarray(z_ground_m, float)
-    out = np.isfinite(lv) & np.isfinite(zg) & (lv <= zg + 2.5)
+    out = np.isfinite(lv) & np.isfinite(zg) & (np.abs(lv - zg) <= 2.5)
     return pd.Series(out, index=level_m.index) if isinstance(level_m, pd.Series) else bool(out) if out.ndim == 0 else out
 
 
@@ -102,6 +104,33 @@ def _crossing(zs, vals, value):
         if np.isfinite(vals[i]) and np.isfinite(vals[i - 1]) and vals[i] < value <= vals[i - 1]:
             return zs[i - 1] + (zs[i] - zs[i - 1]) * (value - vals[i - 1]) / (vals[i] - vals[i - 1])
     return np.nan
+
+
+def _free_air_levels(fzl: float, snow_level: float, ground: float, levels: list[int], temps: dict, z: dict,
+                     row: dict, snow_tw_c: float) -> tuple[float, float]:
+    """A level the profile from the ground up never crossed (stored at the model's ground) becomes the FREE AIR's own
+    crossing: the pressure levels alone, those under the model's terrain included, as a balloon measures it (owner
+    2026-12-29). Why: a cold 2 m layer over the snow under a warm layer aloft kept the profile below 0 C, so IFS stored
+    its 7,085 ft ground at 00z 12/29 while its free air crossed at 9,810 ft (balloon 9,725); on 6 balloons the
+    free-air median was within ~300 ft. A level the free air never crosses either stays at the ground (below every
+    level: unknown). Levels only: the station's snow / mix / rain and the dry-air nudge still come from the profile."""
+    if not (fzl == ground or snow_level == ground):
+        return fzl, snow_level
+    air = sorted((z[lev], lev, temps[lev] - 273.15, row.get(f"rh_{lev}", np.nan)) for lev in levels
+                 if lev in z and np.isfinite(temps[lev]))
+    if len(air) < 2:
+        return fzl, snow_level
+    za, pa, ta, rha = (np.array(v, float) for v in zip(*air))
+    if fzl == ground:
+        free = _crossing(za, ta, 0.0)
+        fzl = free if np.isfinite(free) else fzl
+    if snow_level == ground:
+        ok = np.isfinite(rha)
+        tw = np.full(len(za), np.nan)
+        tw[ok] = wet_bulb_c(ta[ok], np.minimum(dewpoint_c(ta[ok], rha[ok]), ta[ok]), pa[ok])
+        free = _crossing(za[ok], tw[ok], snow_tw_c) if ok.sum() >= 2 else np.nan
+        snow_level = free if np.isfinite(free) else snow_level
+    return fzl, snow_level
 
 
 def station_profile(row: dict, levels: list[int], z_station_m: float | None, pcfg: dict,
@@ -164,6 +193,7 @@ def station_profile(row: dict, levels: list[int], z_station_m: float | None, pcf
     rh_sub = float(np.mean(layer + [100 * e_sat(td_s) / e_sat(t_s)]))
     nudge = c["max_nudge"] * float(np.clip((c["rh_moist"] - rh_sub) / (c["rh_moist"] - c["rh_dry"]), 0, 1))
     tw_eff = tw_s + nudge * (t_s - tw_s)
+    fzl, snow_level = _free_air_levels(fzl, snow_level, zs[0], levels, temps, z, row, c["snow_level_tw_c"])
     if np.isfinite(snow_level) and np.isfinite(fzl) and fzl > snow_level:
         snow_level = snow_level + nudge * (fzl - snow_level)
 
