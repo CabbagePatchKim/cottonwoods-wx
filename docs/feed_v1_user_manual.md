@@ -267,7 +267,7 @@ Each published version puts its own copy of this manual here, so this list is cu
 - **v2.0.0:** no changes to the feed. Behind the scenes: the Canadian ensemble and our own experimental ensemble are
   archived and shown in the private reports (not in the feed), and some models also store points between the
   California coast and Salt Lake City for a study of atmospheric rivers.
-- **Next version:** `snow_level_ft` is closer to what a weather balloon measures. When a model's air right at the
+- **v2.4.0:** `snow_level_ft` is closer to what a weather balloon measures. When a model's air right at the
   ground was below freezing under milder air above (common over snow on clear nights and ahead of a storm), its
   snow level used to read as the model's own ground elevation with `*_below_ground: true`. It now comes from the
   model's air above and around the resort, so it can be a real number below the model's ground, and

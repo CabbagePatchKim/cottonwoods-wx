@@ -131,7 +131,7 @@ Storms, verification, reports
   verified storms against the SAME observed water the models got. NEVER push CWX runs / scores to the bucket before
   a release with this code is live: older code takes an unknown model as deterministic (kind_of), so CWX would set
   storm windows and enter medians. A backfill-trained version (season-out, per LEARNING_PLAN) comes later beside it.
-  FLOW PRIOR (owner 2026-12-30, in main, not released): config cwx.flow_prior {back: {S/E: 1.5}}: a canyon x flow
+  FLOW PRIOR (owner 2026-12-30, RELEASED v2.4.0 12/31, prior off): config cwx.flow_prior {back: {S/E: 1.5}}: a canyon x flow
   multiplier starts at its canyon multiplier x the factor (fitted or not; cwx.flow_factor / with_flow_prior; stored
   in params as flow_prior + water_cap, so older params replay unchanged); CWXE via its parent and its own canyon
   level. Evidence: 4 backfill winters (2022-23 .. mid 2024-25; no park_city point in later backfill runs), GFS / IFS /
@@ -163,7 +163,7 @@ Storms, verification, reports
   observed water) and observed_snow (its Snow Interval board first, then NWS / hand, then "DVO gauge dry"). Storms
   are still found and timed at Alta. RECORD, NEVER PUBLISH like Collins (data courtesy of Deer Valley Resort); the
   pass prints counts and times only. Private pages (owner 12/26): DVO snow/water rows in the 12 h blocks of the
-  storm under way (storms_latest.txt only, never the printed text), "Observed at Deer Valley" on the storm page,
+  storm under way (storms_latest.txt only, never the printed text; those rows crashed the cloud Storms step 12/30-12/31, report.storm_block_lines reused the column-width name "w"; fixed v2.4.0), "Observed at Deer Valley" on the storm page,
   DVO "obs so far" in the saved model report; scripts/collins_due.py warns when DVO hours fall behind during a storm
   (collins_progress with station=). UNCHECKED: whether DVO's 1 h precip gauge catches snow (first storm will tell).
   No grid-block widening: ~0.25 km past the -111.50 edge.
@@ -174,7 +174,7 @@ Storms, verification, reports
   verified storms, shrunk to 1 (water_shrink_in), on CWX and CWXE water + snow there (12/28: 1.39 / 1.53). pns.sites
   gained Brighton Crest, Solitude, Deer Valley - Ontario; the bucket's pns store needs the season re-read once
   (archive_pns 2026-10-20..) or the factor only sees the last pns.days. The resort points still have no gauge (obs:
-  []): SCORED ON NWS STATEMENTS from 2026-12-29 (owner; in main, not released): config storms.statement_points
+  []): SCORED ON NWS STATEMENTS from 2026-12-29 (owner; RELEASED v2.4.0 12/31): config storms.statement_points
   [brighton, solitude] -> storms.score_statement_points (statement water = observed water, runs totalled up to the
   statement's reading; storm totals only, no blocks), storms._score_statements every pass while runs are loaded
   (re-scores when the rows would change: later statement, widened window); bin_scores take their snow from the same
@@ -183,7 +183,7 @@ Storms, verification, reports
   data/ only; bucket push with the release; old copies in aside/pns_pre_full). Laptop backfill: backfill_scores.py
   --point brighton|solitude -> scores_<winter>_<point>.csv (4 winters: GFS water 0.45 / 0.62 of the statements,
   IFS 0.31 / 0.44, HRRR 0.64 / 0.84).
-  LEVEL FIX BUILT 12/29 (owner "build the level fix now"; in main, not released; DERIVE_VERSION 3):
+  LEVEL FIX BUILT 12/29 (owner "build the level fix now"; RELEASED v2.4.0 12/31; DERIVE_VERSION 3):
   profile._free_air_levels: a level the ground-up profile never crossed (stored at the ground) becomes the free air's
   crossing from the pressure levels (under the terrain too); below_ground() = only AT the ground (abs <= 2.5 m);
   snow / snow_frac / nudge unchanged (checked on 40 real runs: max snow diff 4e-13). rederive_archive.py SKIPS kind
@@ -191,7 +191,7 @@ Storms, verification, reports
   |error| 1,100 -> 740 ft, models' median 750 -> 410 ft (GFS worse, 500 -> 1,120: its free air really was ~2,000 ft
   cold 12/27). First pass after the release re-derives ~25 days of bucket runs once. Feed manual "Next version"
   entry written (snow_level_ft values change). Old CWX runs keep their levels (replay to rebuild).
-  SURFACE FREEZING LEVEL, SECOND CHECK (owner 12/29, in main, not released): verify.surface_freezing_levels = mean
+  SURFACE FREEZING LEVEL, SECOND CHECK (owner 12/29, RELEASED v2.4.0 12/31): verify.surface_freezing_levels = mean
   TOBS of config verify.surface_levels.snotel_sites (atwater, brighton, mill_d_north, snowbird) + Collins temp_f at
   their mean elevation, carried to 0 C at lapse_c_per_km 6.5, every 6 h (00/06/12/18Z), >= 3 sites, "below"/"above"
   (not scored) beyond max_extrapolate_ft 1500 of the stations; surface_freezing_scores (same rules as the balloons,

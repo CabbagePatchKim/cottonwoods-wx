@@ -1072,6 +1072,13 @@ def test_collins_so_far_is_private_and_matches_the_hours():
     with_c = storm_block_lines(st, fc, cfg, now, None, rd)
     assert any(ln.startswith("Collins") and "6*" in ln for ln in with_c)
     assert not any(ln.startswith("Collins") for ln in storm_block_lines(st, fc, cfg, now, None, None))
+    # 12/30 cloud crash: DVO rows (Worker stations) in the blocks while the storm is on; its loop once reused the
+    # column-width name, so the next row's format broke
+    dvo = rd.assign(start_utc=rd["start_utc"], end_utc=rd["end_utc"])
+    with_d = storm_block_lines(st, fc, cfg, now, None, rd, {"deer_valley": dvo})
+    assert any(ln.startswith("DVO") and "6*" in ln for ln in with_d)
+    heads = [ln[19:] for ln in with_d if ln.startswith(("model ", "point "))]    # the point table after it lines up
+    assert len(heads) == 2 and heads[0].startswith(heads[1])
     # the page's observed table: a verified storm's Collins total and what the scores use
     storms = pd.DataFrame([{**st.to_dict(), "status": "verified", "final_start": t0, "final_end": now,
                             "obs_water_in": 0.6}])

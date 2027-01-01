@@ -375,10 +375,10 @@ def storm_block_lines(st, fc: pd.DataFrame, cfg: dict, now=None, osteps: pd.Data
         csnow, cwater = _collins_blocks(readings, blks, now, cfg)
         out.append(row("Collins", "snow", csnow).rstrip() + "  Alta Collins new snow (in) so far")
         out.append(row("Collins", "water", cwater).rstrip() + "  Alta Collins water (in) so far")
-    for _, w, r in worker_stations(cfg, point_readings) if going else []:   # PRIVATE, like Collins (Deer Valley DVO)
-        wsnow, wwater = _collins_blocks(r, blks, now, cfg)
-        out.append(row(w["site"], "snow", wsnow).rstrip() + f"  {w['name']} new snow (in) so far")
-        out.append(row(w["site"], "water", wwater).rstrip() + f"  {w['name']} water (in) so far")
+    for _, stn, r in worker_stations(cfg, point_readings) if going else []:   # PRIVATE, like Collins (Deer Valley DVO)
+        wsnow, wwater = _collins_blocks(r, blks, now, cfg)      # (not "w": that is the column width row() reads)
+        out.append(row(stn["site"], "snow", wsnow).rstrip() + f"  {stn['name']} new snow (in) so far")
+        out.append(row(stn["site"], "water", wwater).rstrip() + f"  {stn['name']} water (in) so far")
     out += [row(m, timefmt.cycle(i), ["-" if c == blocks.NONE else f"{v:.0%}" + ("*" if c == blocks.PART else "")
                                       for v, c in got]) + "  members wet" for m, i, got in ens]
     out += ["    12 h blocks: median snow (in) of the models covering the whole block, every point",
